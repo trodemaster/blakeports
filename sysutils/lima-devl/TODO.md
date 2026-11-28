@@ -261,6 +261,19 @@ against upstream's patterns; code walkthrough for review in [P1-CODE-GUIDE.md](P
   style, B2's `[{preset: x}]` vs a plain string list, and whether to reproduce the
   mount-inside-home bug before proposing the fix.
 
+**2026-11-27/28 commit subjects reworded** to upstream's `area: add <option> to <purpose>` form:
+`guestagent: add osOpts.Darwin.autoLogin to log in at boot` (was `feat(darwin): ...`; upstream
+has never used a `fakecloudinit:` prefix). Trees unchanged, so no patch or `a1_rev` change.
+The other fakecloudinit commits followed (2026-11-28): `guestagent: move the darwin user
+files into installUserFiles`, `guestagent: create macOS guest users before mounting`, and P1
+is `vz: create macOS 27+ guest users with guest provisioning`; B2 already was `vz:`.
+`upstream-pr/a1-auto-login` `5641ee67` → `63713361`, `upstream-pr/users-before-mounts`
+`f502bcbe` → `555ebf0c`; stack `macports/p1-port` = `upstream-pr/p1-guest-provisioning`
+`e4209709` → `1a0cbeff` (A1 `47139482`, refactor `b20677de`, fix `109e55e8`). Backups
+`backup/a1-auto-login-20261127`, `backup/users-before-mounts-20261127`,
+`backup/p1-port-20261127b`/`c`. Force-pushed to the fork.
+Issue and PR drafts: orac `Computer/blakeports/open/lima auto-login.md` and `lima auto-login PR.md`.
+
 **2026-11-27 r20/r3/r16 on far-star, installed port.** `4e66401` pushed, CI run 46043568511
 green on 15/26/27. Port installed on far-star (`lima-devl @2.3.0-dev.20261126_0`, from
 source; replaced the 20261107 build), and all three builds used `/opt/local/bin/limactl`.

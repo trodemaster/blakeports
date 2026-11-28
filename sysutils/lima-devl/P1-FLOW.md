@@ -8,10 +8,10 @@ P1 r16 (2026-11-27). P1 is automatic and has no config. The branch is lima
 |---|---|---|---|
 | `ac0824b6` | Z1, patch-11 | move to Code-Hex/vz v4 main (untagged) | `macports/vz4-upstream` |
 | `aeead930` | B2, patch-06 | TCC presets (`osOpts.Darwin.tccPermissions`) | `upstream-pr/b2-tcc` |
-| `19268c2c` | A1, patch-08 | `osOpts.Darwin.autoLogin` | `upstream-pr/a1-auto-login` |
-| `fa39fc07` | P1, patch-12 | refactor: `installUserFiles` out of `createUser` | — |
-| `ca55afba` | P1, patch-12 | fix: create users before mounts | `upstream-pr/users-before-mounts` |
-| `e4209709` | P1, patch-12 | guest provisioning | — |
+| `47139482` | A1, patch-08 | `osOpts.Darwin.autoLogin` | `upstream-pr/a1-auto-login` |
+| `b20677de` | P1, patch-12 | refactor: `installUserFiles` out of `createUser` | — |
+| `109e55e8` | P1, patch-12 | fix: create users before mounts | `upstream-pr/users-before-mounts` |
+| `1a0cbeff` | P1, patch-12 | guest provisioning | — |
 
 A code walkthrough, in reading order, is in [P1-CODE-GUIDE.md](P1-CODE-GUIDE.md).
 

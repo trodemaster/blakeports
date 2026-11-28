@@ -20,11 +20,11 @@ git show --stat <sha>                     # one commit at a time
 
 | Order | Commit | Standalone branch (on `origin/master`) | Size |
 |---|---|---|---|
-| 1 | A1 `19268c2c` `feat(darwin): add osOpts.Darwin.autoLogin` | `upstream-pr/a1-auto-login` `5641ee67` | 6 files, +111 |
-| 2 | `ca55afba` `fix(fakecloudinit): create macOS guest users before mounting` | `upstream-pr/users-before-mounts` `f502bcbe` | 1 file, +7 −5 |
+| 1 | A1 `47139482` `guestagent: add osOpts.Darwin.autoLogin to log in at boot` | `upstream-pr/a1-auto-login` `63713361` | 6 files, +111 |
+| 2 | `109e55e8` `guestagent: create macOS guest users before mounting` | `upstream-pr/users-before-mounts` `555ebf0c` | 1 file, +7 −5 |
 | 3 | B2 `aeead930` `vz: write TCC entries into macOS guests before the first boot` | `upstream-pr/b2-tcc` `968911e9` | 7 files, +423 −23 |
 | — | Z1 `ac0824b6` vz v4 (local only; waits for a vz v4 tag) | `macports/vz4-upstream` | go.mod and imports |
-| 4 | P1 `fa39fc07` refactor, then `e4209709` the feature | `upstream-pr/p1-guest-provisioning` (the stack) | refactor +15 −6; feature 13 files, +477 −17 |
+| 4 | P1 `b20677de` refactor, then `1a0cbeff` the feature | `upstream-pr/p1-guest-provisioning` (the stack) | refactor +15 −6; feature 13 files, +477 −17 |
 
 A1, the fix and B2 each apply to master alone. P1 needs B2 and Z1.
 
@@ -145,13 +145,13 @@ Check:
 
 Two commits. Read the refactor first: it makes the feature diff smaller.
 
-### 4a. Refactor `fa39fc07`
+### 4a. Refactor `b20677de`
 
 `installUserFiles` (`fakecloudinit_darwin.go:625`) is split out of `createUser`:
 `~/password`, `~/.ssh/authorized_keys`, sudoers. No change in behavior. Compare with
-`git show fa39fc07`: the body moves as is, and `err =` becomes `err :=`.
+`git show b20677de`: the body moves as is, and `err =` becomes `err :=`.
 
-### 4b. The feature `e4209709`
+### 4b. The feature `1a0cbeff`
 
 Automatic, no config: used when the host and the guest are both macOS 27 or later.
 Follow one instance from create to second boot.
@@ -238,8 +238,10 @@ Check:
 | One change per PR | A1, the fix and B2 apply alone to master; P1 is refactor + feature |
 
 Commit subjects: upstream mostly uses `area: change` (about 9 in 10 commits since
-October, leaving out dependabot's `build(deps):`); `feat(vz):` is accepted too (our PR #5528 merged as one). The stack mixes
-both (B2 is `vz:`). Pick one before the first PR.
+October, leaving out dependabot's `build(deps):`), and an option is added as `area: add <option>
+to <purpose>` (`vz: add audio.microphone to attach a capture stream`). All of the stack uses
+that form since 2026-11-28: `guestagent:` for the fakecloudinit commits (upstream has never
+used a `fakecloudinit:` prefix) and `vz:` for B2 and P1.
 
 ## Open questions for you
 
