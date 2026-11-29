@@ -1,0 +1,79 @@
+name: Check dependents
+
+# Does upgrading a library port leave the ports that depend on it broken?
+# Installs the dependents from an older tree (base_ref), switches to this
+# ref's tree, upgrades outdated ports, then checks every installed binary
+# for missing libraries (scripts/check-dependents).
+#
+#   gh workflow run "Check dependents" --ref <branch> -f lib=libcbor -f base_ref=<sha>
+
+on:
+  workflow_dispatch:
+    inputs:
+      lib:
+        description: 'Library port whose dependents to check'
+        required: true
+        type: string
+      base_ref:
+        description: 'Git ref of the tree to install the dependents from (the "before" state)'
+        required: true
+        type: string
+      runners:
+        description: 'Comma-separated modern runner labels'
+        required: false
+        default: 'macOS_26, macOS_27'
+        type: string
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  matrix:
+    runs-on: ubuntu-latest
+    outputs:
+      runners: ${{ steps.set.outputs.runners }}
+    steps:
+      - id: set
+        env:
+          RUNNERS: ${{ inputs.runners }}
+        run: |
+          echo "runners=$(echo "$RUNNERS" | tr ',' '\n' | sed 's/^ *//; s/ *$//' | grep -v '^$' | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
+
+  check:
+    needs: matrix
+    name: check-dependents ${{ inputs.lib }} (${{ matrix.runner }})
+    runs-on: [self-hosted, "${{ matrix.runner }}"]
+    timeout-minutes: 120
+    strategy:
+      matrix:
+        runner: ${{ fromJSON(needs.matrix.outputs.runners) }}
+      fail-fast: false
+    steps:
+      - name: Checkout repository (head)
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Setup MacPorts
+        run: ./scripts/installmacports
+
+      - name: Export the base tree
+        env:
+          BASE_REF: ${{ inputs.base_ref }}
+        run: |
+          set -e
+          rm -rf "$RUNNER_TEMP/base-tree"; mkdir -p "$RUNNER_TEMP/base-tree"
+          git archive "$BASE_REF" | tar -x -C "$RUNNER_TEMP/base-tree"
+          echo "base $BASE_REF = $(git rev-parse --short "$BASE_REF"); head = $(git rev-parse --short HEAD)"
+
+      - name: Check dependents
+        env:
+          LIB: ${{ inputs.lib }}
+        run: ./scripts/check-dependents "$LIB" "$RUNNER_TEMP/base-tree" "$GITHUB_WORKSPACE"
+
+      # The check leaves the old and new library versions installed, which
+      # breaks the next build on this runner.
+      - name: Clean up
+        if: always()
+        run: ./scripts/cleanupmacports

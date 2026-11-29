@@ -1,0 +1,121 @@
+#!/bin/bash
+# check-dependents <lib-port> <base-tree> <head-tree>
+#
+# Does upgrading <lib-port> from <base-tree> to <head-tree> leave the ports
+# that depend on it broken? Run on a modern runner (sudo, /opt/local).
+#
+# 1. Install the dependents from the base tree (this installs <lib-port> too),
+#    as a user who installed them before the change would have.
+# 2. Switch sources.conf to the head tree and upgrade what is outdated, among
+#    the library and its dependents only. This is `port upgrade outdated`:
+#    a dependent is rebuilt only when its revision or version changed.
+# 3. Check every Mach-O file the library and its dependents installed: each
+#    /opt/local library it links must exist. Then run `port rev-upgrade` as a
+#    dry run, which is MacPorts' own detector.
+#
+# Exit 1 when a link is missing. sources.conf is put back to <head-tree>.
+set -uo pipefail
+
+lib=${1:?usage: check-dependents <lib-port> <base-tree> <head-tree>}
+base=${2:?}
+head=${3:?}
+
+export PATH=/opt/local/bin:/opt/local/sbin:$PATH
+conf=/opt/local/etc/macports/sources.conf
+
+use_tree() {
+  printf 'file://%s [default]\nrsync://rsync.macports.org/macports/release/tarballs/ports.tar.gz\n' "$1" |
+    sudo tee "$conf" >/dev/null
+}
+trap 'use_tree "$head"' EXIT
+
+summary() { [ -n "${GITHUB_STEP_SUMMARY:-}" ] && printf '%s\n' "$*" >> "$GITHUB_STEP_SUMMARY"; return 0; }
+group() { echo "::group::$*"; }
+endgroup() { echo "::endgroup::"; }
+
+for t in "$base" "$head"; do
+  (cd "$t" && portindex >/dev/null 2>&1) || { echo "portindex failed in $t" >&2; exit 2; }
+done
+
+# Dependents, read from the head tree's Portfiles (no registry needed).
+use_tree "$head"
+# The selector is a regex on the dependency spec ("port:libcbor"); anchors do not match.
+# bash 3.2 (the macOS /bin/bash): no mapfile.
+dep_list=()
+while IFS= read -r d; do dep_list+=("$d"); done < <(port -q echo "depends_lib:${lib}" or "depends_run:${lib}" or "depends_build:${lib}" 2>/dev/null |
+  awk 'NF {print $1}' | grep -vx "$lib" | sort -u)
+deps="${dep_list[*]:-}"
+if [ "${#dep_list[@]}" -eq 0 ]; then
+  echo "No port in $head depends on $lib: nothing to check."
+  summary "**$lib**: no dependents, nothing to check."
+  exit 0
+fi
+set -- "${dep_list[@]}"
+echo "Dependents of $lib: $deps"
+
+group "Remove $lib and its dependents (every version)"
+for p in $lib "$@"; do
+  port -q installed "$p" | awk 'NF {print $1 $2}' | while IFS= read -r spec; do
+    sudo port -N -f uninstall "$spec" 2>&1 | tail -2
+  done
+done
+if port -q installed $lib "$@" | grep -q .; then
+  echo "::error::could not remove: $(port -q installed $lib "$@" | tr '\n' ' ')"; exit 2
+fi
+endgroup
+
+group "Install the dependents from the base tree ($base)"
+use_tree "$base"
+sudo port -N install "$@" || { echo "::error::could not install the dependents from the base tree"; exit 2; }
+before=$(port -q installed $lib "$@" | sed 's/^ *//; s/ (active)//' | tr '\n' ';')
+echo "installed before: $before"
+endgroup
+
+group "Upgrade outdated among them from the head tree ($head)"
+use_tree "$head"
+# MacPorts runs rev-upgrade itself after an upgrade and rebuilds broken ports,
+# which hides a missing revbump. Turn that off here: the question is whether
+# the dependents are outdated (revbumped), not whether MacPorts can repair them.
+macports_conf=/opt/local/etc/macports/macports.conf
+sudo cp "$macports_conf" "$macports_conf.check-dependents"
+trap 'sudo mv -f "$macports_conf.check-dependents" "$macports_conf" 2>/dev/null; use_tree "$head"' EXIT
+echo "revupgrade_autorun no" | sudo tee -a "$macports_conf" >/dev/null
+sudo port -N selfupdate --no-sync >/dev/null 2>&1 || true
+out=$(port -q outdated 2>/dev/null | awk 'NF {print $1}')
+todo=()
+for p in $lib "$@"; do
+  echo "$out" | grep -qx "$p" && todo+=("$p")
+done
+echo "outdated among them: ${todo[*]:-(none)}"
+if [ "${#todo[@]}" -gt 0 ]; then
+  sudo port -N upgrade "${todo[@]}" || { echo "::error::upgrade failed"; exit 2; }
+fi
+after=$(port -q installed $lib "$@" | sed 's/^ *//; s/ (active)//' | tr '\n' ';')
+echo "installed after:  $after"
+endgroup
+
+group "Check linked libraries"
+broken=0
+for p in $lib "$@"; do
+  port -q installed "$p" | grep -q . || continue
+  while IFS= read -r f; do
+    [ -f "$f" ] || continue
+    file -b "$f" | grep -q 'Mach-O' || continue
+    while IFS= read -r l; do
+      case "$l" in /opt/local/*) [ -e "$l" ] || { echo "BROKEN: $f needs $l"; broken=$((broken + 1)); } ;; esac
+    done < <(otool -L "$f" 2>/dev/null | awk 'NR>1 {print $1}')
+  done < <(port -q contents "$p" | sed 's/^ *//')
+done
+echo "missing libraries: $broken"
+endgroup
+
+group "port rev-upgrade (dry run)"
+sudo port -N -y rev-upgrade 2>&1 | tail -20
+endgroup
+
+summary "### $lib: base \`$(basename "$base")\` -> head"
+summary "- dependents: $deps"
+summary "- before: $before"
+summary "- after: $after"
+summary "- missing libraries: **$broken**"
+[ "$broken" -eq 0 ]
