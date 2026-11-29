@@ -76,6 +76,23 @@ and ppc, minimal fix, verify on all builders, write up, draft PR for review):
   upstream 3.14.10; [#73578](https://trac.macports.org/ticket/73578) is
   closed (`_blake2`).
 
+**libfido2 differs from upstream for Leopard** — blakeports' `security/libfido2`
+Portfile is not upstream's. `fb25df2` (2026-10-23) added
+`platforms {darwin >= 10}` and dropped `patch-hid_osx.diff` (10.5) and
+`patch-werror.diff` (ppc). Reason then: on Leopard i386 clang `-Werror` rejects
+the 10.5 compat code in `patch-hid_osx.diff` (returns the address of a local
+buffer, reads an uninitialized variable), and ppc only built because
+`patch-werror.diff` hid it. Upstream macports-ports still carries both patches.
+Goal: the port matches upstream verbatim, like qemu now does. Found while
+checking the libfido2 revbump for the libcbor 0.14 rename (2026-11-29).
+
+- [ ] Reproduce with upstream's Portfile on cleaned 10.5 i386 and ppc (same
+  method as the Leopard netatalk deps above). Does upstream's libfido2 build
+  there? If it fails, find the smallest fix for `patch-hid_osx.diff`.
+- [ ] Then either fix upstream's patches (draft for review) or ask whether
+  upstream wants `platforms {darwin >= 10}`; sync blakeports to the result.
+  Today `build-libfido2.yml` has no Leopard options, so add them back to test.
+
 **Behind upstream master** (2026-11-20 check; all carry blakeports
 changes, so syncing is a real update, not a copy):
 
