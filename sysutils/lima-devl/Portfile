@@ -12,13 +12,14 @@ revision            0
 homepage            https://lima-vm.io
 
 # Patch revisions — increment when a patch is regenerated against new upstream
+set i1_rev  1
 set w1_rev  7
 set b2_rev  20
 set a1_rev  3
 set z1_rev  2
 set p1_rev  16
 
-description         Lima ${version} | W1:r${w1_rev} B2:r${b2_rev} A1:r${a1_rev} Z1:r${z1_rev} P1:r${p1_rev} | off: B4, M1 (G1, G3, G4, B1, V1 upstream)
+description         Lima ${version} | I1:r${i1_rev} W1:r${w1_rev} B2:r${b2_rev} A1:r${a1_rev} Z1:r${z1_rev} P1:r${p1_rev} | off: B4, M1 (G1, G3, G4, B1, V1 upstream)
 
 long_description    {*}${description}
 
@@ -39,6 +40,7 @@ checksums           rmd160  39dd9cb0a267c3c6049d301bb3ec244135bea6dd \
 # Code-Hex/vz v4 main (Z1), then macOS 27 guest provisioning on it (P1), applied last
 patchfiles          patch-Makefile.diff \
                     patch-usrlocalgo.diff \
+                    patch-02-i1-macos-init-wait-cidata.diff \
                     patch-03-w1-windows-edition-detection.diff \
                     patch-06-b2-tcc.diff \
                     patch-08-a1-auto-login.diff \
