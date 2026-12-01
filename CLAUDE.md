@@ -114,9 +114,10 @@ changes, so syncing is a real update, not a copy):
   Decision 2026-11-29: no patch import; wait for the next libfido2
   release. Tags run about yearly (1.16.0 2025-05-06, 1.17.0 2026-04-15),
   so expect 1.18 around March-April 2027, and #1018 is likely to get
-  reviewed close to it. Meanwhile the libfido2 revbump for libcbor 0.14
-  is the only change (branch `libfido2-rebuild-libcbor-0.14` on the
-  fork, PR not opened yet). libfido2 is the only port that uses libcbor.
+  reviewed close to it. The libfido2 revbump for libcbor 0.14 (upstream
+  PR [#37335](https://github.com/macports/macports-ports/pull/37335))
+  merged 2026-11-30 (upstream is at revision 1; blakeports stays at 0,
+  since it has no revbumps). libfido2 is the only port that uses libcbor.
 
 **netatalk_client on macOS 27 (FSKit)** — on main since 2026-11-24;
 `net/netatalk_client/WORKLIST.md`. Nothing posted upstream without approval.
