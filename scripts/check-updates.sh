@@ -165,7 +165,8 @@ get_latest_svn_release() {
     fi
     
     # Query SourceForge RSS feed for the project
-    local rss_url="https://sourceforge.net/p/${project}/code/feed"
+    # The default feed holds only the newest 10 commits, which can all be newer than the last release
+    local rss_url="https://sourceforge.net/p/${project}/code/feed?limit=100"
     local response=$(curl -s "$rss_url" 2>/dev/null)
     
     if [ -z "$response" ]; then
