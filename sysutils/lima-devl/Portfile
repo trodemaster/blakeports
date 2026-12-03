@@ -31,9 +31,9 @@ maintainers         {@trodemaster icloud.com:manuals-unread2u} \
 
 conflicts           lima
 
-checksums           rmd160  eda6cf5a576590674c5348877bfb9596425f81c4 \
-                    sha256  fe9937f96e62b9d1fe21a10886e030106af2f63ea5231093a7f00facbf82e87e \
-                    size    2458790
+checksums           rmd160  53684a7e92aaa5df55c3bd7fb6a532f413d1c70c \
+                    sha256  aaeb9942fc987db4d02a1bfde04e36f5917dd28559ed60b9648b0bfd7004a379 \
+                    size    2458851
 
 # Standard patches (shared with the upstream lima port)
 # Feature patches (upstream PR candidates, applied in dependency order)
