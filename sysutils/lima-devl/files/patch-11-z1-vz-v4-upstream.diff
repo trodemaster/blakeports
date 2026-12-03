@@ -1,5 +1,5 @@
 diff --git go.mod go.mod
-index 1691d348..6331e2b7 100644
+index 600b1e49..6205c58b 100644
 --- go.mod
 +++ go.mod
 @@ -19,7 +19,7 @@ require (
@@ -7,10 +7,19 @@ index 1691d348..6331e2b7 100644
  	al.essio.dev/pkg/shellescape v1.6.1
  	github.com/AlecAivazis/survey/v2 v2.3.7 // gomodjail:unconfined
 -	github.com/Code-Hex/vz/v3 v3.8.0 // gomodjail:unconfined
-+	github.com/Code-Hex/vz/v4 v4.0.0-20261107060947-64cc34bcd7d0 // gomodjail:unconfined
++	github.com/Code-Hex/vz/v4 v4.0.0-20261123071726-0ec4d9e82d53 // gomodjail:unconfined
  	github.com/Microsoft/go-winio v0.6.4 // gomodjail:unconfined
  	github.com/Microsoft/hcsshim v0.15.0
  	github.com/apparentlymart/go-cidr v1.1.1
+@@ -70,7 +70,7 @@ require (
+ 
+ //gosocialcheck:trusted
+ require (
+-	golang.org/x/mod v0.42.0 // indirect
++	golang.org/x/mod v0.43.0 // indirect
+ 	// gomodjail:unconfined
+ 	golang.org/x/oauth2 v0.36.0 // indirect
+ 	// gomodjail:unconfined
 @@ -80,7 +80,6 @@ require (
  )
  
@@ -28,7 +37,7 @@ index 1691d348..6331e2b7 100644
  	github.com/go-logr/stdr v1.2.2 // indirect
  	github.com/google/uuid v1.6.0 // indirect
 diff --git go.sum go.sum
-index 53ecb527..5752412f 100644
+index 3c58a6af..476c3f5e 100644
 --- go.sum
 +++ go.sum
 @@ -2,10 +2,8 @@ al.essio.dev/pkg/shellescape v1.6.1 h1:ki/kUs/D3dDbZpyKbNRhwY/ajgAEIJFagVKDWKnof
@@ -39,8 +48,8 @@ index 53ecb527..5752412f 100644
 -github.com/Code-Hex/go-infinity-channel v1.0.0/go.mod h1:5yUVg/Fqao9dAjcpzoQ33WwfdMWmISOrQloDRn3bsvY=
 -github.com/Code-Hex/vz/v3 v3.8.0 h1:wgOH3VY0le5fP3VPQFBf6wls8jSqzK5Haq/qIoO6pb4=
 -github.com/Code-Hex/vz/v3 v3.8.0/go.mod h1:eO4cMfeE9agtnGsC+zrcLFcPDBf1RlPbUcJJF0MIq9w=
-+github.com/Code-Hex/vz/v4 v4.0.0-20261107060947-64cc34bcd7d0 h1:VNL1JrU6cgZVZLYuEMN/IgtF6c+K4318UBlQYmoj7QE=
-+github.com/Code-Hex/vz/v4 v4.0.0-20261107060947-64cc34bcd7d0/go.mod h1:fWBIHoJXkF61OaLwC7KFu1oOyooNdVDKs2bYpFalgWI=
++github.com/Code-Hex/vz/v4 v4.0.0-20261123071726-0ec4d9e82d53 h1:jm8Rz8r8e3l2FcHS/6UAGeYIYoS5k67d9DWXWpqwWuU=
++github.com/Code-Hex/vz/v4 v4.0.0-20261123071726-0ec4d9e82d53/go.mod h1:d7xfB77G/1POEuUe1Fkp8UQqM5fyyC8+JewhuLTFqlU=
  github.com/Masterminds/semver/v3 v3.5.0 h1:kQceYJfbupGfZOKZQg0kou0DgAKhzDg2NZPAwZ/2OOE=
  github.com/Masterminds/semver/v3 v3.5.0/go.mod h1:4V+yj/TJE1HU9XfppCwVMZq3I84lprf4nC11bSS5beM=
  github.com/Microsoft/go-winio v0.6.4 h1:kJF2pamtYCWXf0xAT8sAkwKC0pMl2HYBrRPHAqyUc+g=
@@ -53,6 +62,17 @@ index 53ecb527..5752412f 100644
  github.com/elliotchance/orderedmap v1.8.0 h1:TrOREecvh3JbS+NCgwposXG5ZTFHtEsQiCGOhPElnMw=
  github.com/elliotchance/orderedmap v1.8.0/go.mod h1:wsDwEaX5jEoyhbs7x93zk2H/qv0zwuhg4inXhDkYqys=
  github.com/elliotwutingfeng/asciiset v0.0.0-20260129054604-cfde2086bc57 h1:x5yxNrq8XffV/OoNUeFPM6hxHVi5OTspSTBxr/9pemg=
+@@ -326,8 +326,8 @@ golang.org/x/mod v0.6.0-dev.0.20220419223038-86c51ed26bb4/go.mod h1:jJ57K6gSWd91
+ golang.org/x/mod v0.8.0/go.mod h1:iBbtSCu2XBx23ZKBPSOrRkjjQPZFPuis4dIYUhu/chs=
+ golang.org/x/mod v0.12.0/go.mod h1:iBbtSCu2XBx23ZKBPSOrRkjjQPZFPuis4dIYUhu/chs=
+ golang.org/x/mod v0.14.0/go.mod h1:hTbmBsO62+eylJbnUtE2MGJUyE7QWk4xUqPFrRgJ+7c=
+-golang.org/x/mod v0.42.0 h1:ICeL3t2L30ljSPHHxDnR4fqVcBt/zR2zJAb9juavmQg=
+-golang.org/x/mod v0.42.0/go.mod h1:u5fzIrRInkL8MaO1cbRkUHT64v303YIT5KEqpNr7jRs=
++golang.org/x/mod v0.43.0 h1:MFuq5J6s35W9D3IjkwyWc9vHh0nENOrt5K8Iof4ofmg=
++golang.org/x/mod v0.43.0/go.mod h1:4ec1JnuyBz5+FIVhg86UsA39YG8BpnrZdJYSNHmGzHY=
+ golang.org/x/net v0.0.0-20190404232315-eb5bcb51f2a3/go.mod h1:t9HGtf8HONx5eT2rtn7q6eTqICYqUVnKs3thJo3Qplg=
+ golang.org/x/net v0.0.0-20190620200207-3b0461eec859/go.mod h1:z5CRVTTTmAJ677TzLLGU+0bjPO0LkuOLi4/5GtJWs/s=
+ golang.org/x/net v0.0.0-20210226172049-e18ecbb05110/go.mod h1:m0MpNAwzfU5UDzcl9v0D8zg8gWTRqZa9RBIspLL5mdg=
 diff --git pkg/driver/vz/block_device_darwin.go pkg/driver/vz/block_device_darwin.go
 index 90f79ada..44f0ceb5 100644
 --- pkg/driver/vz/block_device_darwin.go
