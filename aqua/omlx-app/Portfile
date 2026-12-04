@@ -3,7 +3,7 @@
 PortSystem          1.0
 PortGroup           github 1.0
 
-github.setup        jundot omlx 0.8.3 v
+github.setup        jundot omlx 0.8.5 v
 github.tarball_from archive
 name                omlx-app
 revision            0
@@ -23,9 +23,9 @@ long_description    {*}${description}. Builds only the native SwiftUI menu bar \
                     runtime. The server runs from a Python virtual \
                     environment you create (see notes).
 
-checksums           rmd160  4efb6bb80d6acd787c21ed7852b8c45f9b5494b8 \
-                    sha256  ccc4939f6ee9ec57a56b8b26333d1e5c0f5b4723d8165ba33cb87832ddac01ac \
-                    size    60626429
+checksums           rmd160  fc792864df106c846211bb39fcf97426a191f8f6 \
+                    sha256  be5479376125065bfd290cfed398ede1ff00ed37a52f57cdb869fc21f1232002 \
+                    size    60934109
 
 if {${os.platform} ne "darwin" || ${os.major} < 24} {
     pre-fetch {
