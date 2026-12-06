@@ -1,0 +1,58 @@
+# -*- coding: utf-8; mode: tcl; tab-width: 4; indent-tabs-mode: nil; c-basic-offset: 4 -*- vim:fenc=utf-8:ft=tcl:et:sw=4:ts=4:sts=4
+
+PortSystem          1.0
+
+# Per-user setup for the oMLX server of aqua/omlx-app. Split from omlx-app so
+# script fixes don't rebuild (and re-sign) the app, which costs a keychain
+# prompt on every Mac. Bump version for any change to files/omlx-setup.in.
+# Notes: aqua/omlx-app/CLAUDE.md.
+name                omlx-setup
+version             1.0
+revision            0
+
+categories          sysutils llm
+maintainers         {@trodemaster icloud.com:manuals-unread2u} openmaintainer
+license             Apache-2
+platforms           {darwin >= 24}
+supported_archs     noarch
+
+homepage            https://github.com/trodemaster/blakeports
+
+description         installs and maintains the oMLX server venv for omlx-app
+
+long_description    omlx-setup creates ~/.local/share/omlx/venv, installs the \
+                    patched oMLX server that omlx-app ships, keeps xgrammar at \
+                    oMLX's pinned version, restarts oMLX.app, keeps the server \
+                    secrets out of settings.json, and copies models and their \
+                    settings to other Macs.
+
+distfiles
+use_configure       no
+build {}
+
+depends_run         port:python313 \
+                    port:py313-pip \
+                    port:rsync
+
+# bin/omlx-setup used to be part of omlx-app (up to 0.8.5.202612051141_1).
+# Deactivate such an omlx-app so this port can take the file over; the
+# upgrade then installs a newer omlx-app without it.
+pre-activate {
+    if {![catch {set installed [lindex [registry_active omlx-app] 0]}]} {
+        set _version [lindex ${installed} 1]
+        set _revision [lindex ${installed} 2]
+        if {[vercmp ${_version} 0.8.5.202612051141] < 0 || \
+            ([vercmp ${_version} 0.8.5.202612051141] == 0 && ${_revision} < 2)} {
+            registry_deactivate_composite omlx-app "" [list ports_nodepcheck 1]
+        }
+    }
+}
+
+destroot {
+    xinstall -m 0755 ${filespath}/omlx-setup.in ${destroot}${prefix}/bin/omlx-setup
+    reinplace -E "s|@PREFIX@|${prefix}|g; s|@PYTHON@|${prefix}/bin/python3.13|g; \
+        s|@VERSION@|${version}|g; s|@APPLICATIONS_DIR@|${applications_dir}|g" \
+        ${destroot}${prefix}/bin/omlx-setup
+}
+
+livecheck.type      none

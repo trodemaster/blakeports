@@ -10,7 +10,7 @@ tracks jundot/omlx `main`, carries local patches, and needs network during the b
 |---|---|
 | `/Applications/MacPorts/oMLX.app` | Menu bar app built from source with xcodebuild, **no bundled Python**. Starts/stops/restarts the server as its child. Ad-hoc signed. |
 | `${prefix}/share/omlx-app/server/` | The **patched server source** from the same commit (`omlx/`, `apps/omlx-web/`, `pyproject.toml`, `setup.py`). `omlx/_version.py` is stamped with the port version. |
-| `${prefix}/bin/omlx-setup` | Per-user setup/maintenance script (`files/omlx-setup.in`, Python 3.13 stdlib). |
+| `${prefix}/bin/omlx-setup` | Per-user setup/maintenance script. **Its own port**, `sysutils/omlx-setup` (source `sysutils/omlx-setup/files/omlx-setup.in`, Python 3.13 stdlib); omlx-app `depends_run` on it. |
 | `${prefix}/bin/omlx-app` | Launcher that sets `OMLX_PYTHON_OVERRIDE` (rarely needed). |
 
 The server itself runs from a **per-user venv**, `~/.local/share/omlx/venv`. That path is
@@ -19,6 +19,22 @@ runs as root, the venv is the user's, and pip needs the network), so **after eve
 upgrade each user runs `omlx-setup`**. Why not a root-owned venv under `${prefix}`: oMLX
 installs things into its runtime at run time (e.g. the Transformers engine's PyTorch), and
 per-user secrets/settings live in the home directory anyway.
+
+### Why omlx-setup is a separate port
+
+Every omlx-app build is a new ad-hoc signature, so it costs a keychain prompt at the console of
+every Mac (see "Keychain prompt after every build"). Script fixes shouldn't cost that, so since
+omlx-app revision 2 the script lives in `sysutils/omlx-setup`:
+
+- **Changing the script:** edit `sysutils/omlx-setup/files/omlx-setup.in`, bump that port's
+  `version` (1.0 → 1.1 ...), `port lint`, commit. Hosts: `sudo port upgrade omlx-setup`. No app
+  rebuild, no keychain prompt.
+- omlx-setup has no version coupling to oMLX: `check` reads the expected oMLX version from the
+  stamped `${prefix}/share/omlx-app/server/omlx/_version.py` that omlx-app installs.
+- omlx-setup brings `python313`, `py313-pip` and `rsync`; omlx-app depends only on omlx-setup.
+- The file moved between ports. omlx-setup's `pre-activate` deactivates an omlx-app older than
+  `0.8.5.202612051141_2` (the last one that owned `bin/omlx-setup`) so activation doesn't
+  conflict; the upgrade then installs the new omlx-app. Drop that block once every Mac is past it.
 
 ## Versioning (main tracking)
 
@@ -32,7 +48,8 @@ per-user secrets/settings live in the home directory anyway.
 - `revision` resets to 0 on every bump. Bump `revision` only for a port-side change
   (patch, script, Portfile logic) on the same pin, because other machines need it.
 - The same version string is the app's `CFBundleShortVersionString` (`MARKETING_VERSION`)
-  and the server's `omlx.__version__`; `omlx-setup check` compares both with the port.
+  and the server's `omlx.__version__`; `omlx-setup check` compares both with the version
+  stamped into the server source omlx-app installs.
 
 ## Updating the pin (maintainer, on a dev Mac with this repo)
 
@@ -89,7 +106,7 @@ native keychain support in the app. If upstream adopts them, drop the patch here
 
 ```bash
 cd ~/Developer/blakeports && git pull
-sudo port -v upgrade omlx-app      # first time: sudo port -v install omlx-app
+sudo port -v upgrade omlx-app omlx-setup   # first time: sudo port -v install omlx-app
 omlx-setup                          # as the user; repeat for each user who runs oMLX
 ```
 
@@ -102,6 +119,12 @@ omlx-setup                          # as the user; repeat for each user who runs
   clicks "Always Allow" (once per item), the app does not start the server and
   `omlx-setup` times out waiting for `/health` (it prints a hint while waiting).
   Over ssh, plan for someone at the console/VNC, or leave the app stopped and start it later.
+- **The API key can't be read over ssh.** `security find-generic-password ... -w` in an ssh
+  session fails with exit 36 ("User interaction is not allowed"): ssh sessions can't use the
+  GUI login keychain. So `claude-local` and curl tests against `/v1/*` only work from a Terminal
+  in the Mac's GUI session. `omlx-setup` works over ssh (it only checks the items exist), and
+  `/health` needs no key. Reading the key through the GUI session (`sudo launchctl asuser`)
+  was refused by Claude Code's permission check; don't use it unless Blake explicitly allows it.
 - `omlx-setup` restarts the app only if it was running (`--start` to start it anyway,
   `--no-restart` to skip). Restarting needs a GUI login session (`open`).
 - `omlx-setup check` exits 1 when something needs fixing; WARN lines are informational
@@ -150,6 +173,8 @@ server will write the keychain secrets into `settings.json`.
 
 ## Smoke test
 
+Run it from a Terminal in the Mac's GUI session (see the ssh/keychain note above).
+
 ```bash
 K=$(security find-generic-password -s app.omlx.server -a api-key -w)
 printf 'Authorization: Bearer %s\n' "$K" | curl -s -H @- localhost:8000/v1/models
@@ -161,3 +186,38 @@ printf 'Authorization: Bearer %s\n' "$K" | curl -s -H @- -H 'Content-Type: appli
 The response's `usage` has `generation_tokens_per_second` and `model_load_duration`.
 Host-specific model notes (which models, sizes, speeds) live in machine-cfg, e.g.
 `machine-cfg/far-star/omlx.md`, not here.
+
+## To-dos (as of 2026-12-06)
+
+State: far-star and umac both run `omlx-app @0.8.5.202612051141_0` (main `8b153658c0`) with
+`omlx-setup` from that build (inside omlx-app). Neither has the split ports yet. oMLX is
+**stopped on far-star** on purpose (Blake needs the memory for VMs; leave it stopped) and
+running on umac. Host details: `machine-cfg/umac/omlx.md`, `machine-cfg/far-star/omlx.md`.
+
+- [ ] **Roll out the split** (omlx-app revision 2 + omlx-setup 1.0) and confirm the
+  `pre-activate` handover works: `git pull`, `sudo port -v upgrade omlx-app omlx-setup`, then
+  `port installed omlx-app omlx-setup` (both active, `bin/omlx-setup` owned by omlx-setup per
+  `port provides /opt/local/bin/omlx-setup`), `omlx-setup check`. Only a local destroot of
+  omlx-setup was tested. omlx-app rev 2 is a new build, so approve the keychain prompt at each
+  Mac's console. Do umac first (far-star's oMLX is stopped anyway). If activation still
+  conflicts, deactivate omlx-app by hand (`sudo port deactivate omlx-app`), then upgrade.
+- [ ] **Qwen4 smoke test on umac.** Model synced, settings imported, server healthy, but the
+  test needs the API key, so run it from umac's GUI Terminal. Command and expectations:
+  `machine-cfg/umac/omlx.md`.
+- [ ] **Add `omlx-setup smoke-test [MODEL]`** (models list + one or two chat requests, prints
+  tok/s, load time, finish reason; must run in the GUI session). Only an omlx-setup version bump
+  now, no app rebuild.
+- [ ] **Try Qwen4 with Claude Code on umac** (`OMLX_CLAUDE_MODEL=mlx-community--Qwen4-35B-A3B-oQ6e-mtp
+  claude-local`); if it beats Qwen3-Coder-Next-4bit, change umac's default in
+  `machine-cfg/scripts/claude-local`.
+- [ ] **CI:** `.github/workflows/build-omlx-app.yml` triggers on `aqua/omlx-app/**` only. Add
+  `sysutils/omlx-setup/**` to its paths (omlx-app depends on it), or give omlx-setup its own
+  lightweight lint/destroot job.
+- [ ] **After every Mac is on omlx-app ≥ `0.8.5.202612051141_2`,** drop omlx-setup's
+  `pre-activate` block.
+- [ ] **Upstream candidates** (jundot/omlx): `OMLX_SECRET_KEY` + not persisting env secrets
+  (`patch-server-env-secrets.diff`); native keychain support in the app (would shrink
+  `patch-macports-venv.diff`).
+- [ ] **Work Macs:** first install there. Needs the blakeports source in `sources.conf`, then
+  `sudo port -v install omlx-app`, `omlx-setup keychain-init`, `omlx-setup --start`, keychain
+  prompt at the console. Check the model dir (`omlx-setup model-dir`) before `sync-model`.

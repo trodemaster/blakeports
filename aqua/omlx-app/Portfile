@@ -9,7 +9,7 @@ github.setup        jundot omlx 8b153658c0452a7d0115ce3b8667b24337dd5386
 version             0.8.5.202612051141
 github.tarball_from archive
 name                omlx-app
-revision            1
+revision            2
 
 categories          aqua llm
 maintainers         {@trodemaster icloud.com:manuals-unread2u} openmaintainer
@@ -24,8 +24,8 @@ description         oMLX menu bar app and server for a MacPorts-based MLX setup
 long_description    {*}${description}. Builds the native SwiftUI menu bar \
                     app from the oMLX project without the bundled Python \
                     runtime, and installs the matching (patched) server \
-                    source plus omlx-setup, which installs that server into \
-                    a per-user Python virtual environment (see notes).
+                    source. omlx-setup (a dependency) installs that server \
+                    into a per-user Python virtual environment (see notes).
 
 checksums           rmd160  0d5e4919f2867b2b627b1cc75298bccd53f78783 \
                     sha256  3680bf889fe1c63448804247d88839eac774e1433757f4d06b7cef1338307ee9 \
@@ -38,9 +38,10 @@ if {${os.platform} ne "darwin" || ${os.major} < 24} {
     }
 }
 
-depends_run         port:python313 \
-                    port:py313-pip \
-                    port:rsync
+# omlx-setup (sysutils/omlx-setup) installs the server from ${server_dir}
+# into the user venv; it brings python313, pip and rsync. Its own port since
+# revision 2, so script fixes don't rebuild and re-sign this app.
+depends_run         port:omlx-setup
 
 # patch-macports-venv.diff (app): find the user venv on Finder/login launches,
 # add MacPorts to the server PATH, disable the in-app updater (it would
@@ -114,11 +115,6 @@ destroot {
             continue
         }
     }
-
-    xinstall -m 0755 ${filespath}/omlx-setup.in ${destroot}${prefix}/bin/omlx-setup
-    reinplace -E "s|@PREFIX@|${prefix}|g; s|@PYTHON@|${prefix}/bin/python3.13|g; \
-        s|@VERSION@|${version}|g; s|@APPLICATIONS_DIR@|${applications_dir}|g" \
-        ${destroot}${prefix}/bin/omlx-setup
 }
 
 post-destroot {

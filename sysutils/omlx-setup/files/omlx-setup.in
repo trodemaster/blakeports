@@ -31,8 +31,8 @@ omlx-app. Without a subcommand it runs `install`.
       (ssh alias; HOST needs omlx-app too), then copy its model settings and
       restart oMLX there. MODEL is org/name or org--name.
 
-Port version: @VERSION@. Notes for maintainers: CLAUDE.md in the port dir
-(blakeports aqua/omlx-app).
+omlx-setup @VERSION@ (its own port, sysutils/omlx-setup in blakeports; omlx-app
+depends on it). Notes for maintainers: aqua/omlx-app/CLAUDE.md in blakeports.
 """
 
 from __future__ import annotations
@@ -54,7 +54,7 @@ from pathlib import Path
 
 PREFIX = "@PREFIX@"
 PYTHON = "@PYTHON@"
-PORT_VERSION = "@VERSION@"
+SETUP_VERSION = "@VERSION@"
 APP = Path("@APPLICATIONS_DIR@/oMLX.app")
 APP_BIN = APP / "Contents/MacOS/oMLX"
 SERVER_SRC = Path(PREFIX) / "share/omlx-app/server"
@@ -197,6 +197,16 @@ print(json.dumps(out))
     if r.returncode:
         return {"error": r.stderr.strip().splitlines()[-1] if r.stderr.strip() else "probe failed"}
     return json.loads(r.stdout)
+
+
+def expected_version() -> str | None:
+    """The oMLX version omlx-app ships: its stamped server source (= the app's version)."""
+    try:
+        m = re.search(r'__version__\s*=\s*"([^"]+)"',
+                      (SERVER_SRC / "omlx/_version.py").read_text())
+    except OSError:
+        return None
+    return m.group(1) if m else None
 
 
 def app_version() -> str | None:
@@ -360,12 +370,15 @@ def cmd_check(_a=None) -> int:
             worst = level
         say(f"[{level}] {msg}")
 
-    say(f"omlx-app port {PORT_VERSION}")
+    want = expected_version()
+    say(f"omlx-setup {SETUP_VERSION}; omlx-app ships oMLX {want or '?'}")
+    if want is None:
+        line(FAIL, f"{SERVER_SRC} missing: is omlx-app installed?")
     av = app_version()
     if av is None:
         line(FAIL, f"{APP} not found")
     else:
-        line(OK if av == PORT_VERSION else WARN, f"oMLX.app {av}")
+        line(OK if av == want else WARN, f"oMLX.app {av}")
 
     info = venv_info()
     if info is None:
@@ -379,8 +392,8 @@ def cmd_check(_a=None) -> int:
         elif info.get("editable"):
             line(WARN, f"server {v} is an editable checkout ({info.get('source_url')}), not the port's")
         else:
-            line(OK if v == PORT_VERSION else FAIL,
-                 f"server {v}" + ("" if v == PORT_VERSION else " != port: run `omlx-setup`"))
+            line(OK if v == want else FAIL,
+                 f"server {v}" + ("" if v == want else " != omlx-app: run `omlx-setup`"))
         xp, tp = info.get("xgrammar_pin"), info.get("tvm_ffi_pin")
         xg_ok = info.get("xgrammar") == xp and info.get("tvm_ffi") == tp
         line(OK if xg_ok else FAIL,
