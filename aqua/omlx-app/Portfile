@@ -9,7 +9,7 @@ github.setup        jundot omlx 8b153658c0452a7d0115ce3b8667b24337dd5386
 version             0.8.5.202612051141
 github.tarball_from archive
 name                omlx-app
-revision            0
+revision            1
 
 categories          aqua llm
 maintainers         {@trodemaster icloud.com:manuals-unread2u} openmaintainer

@@ -43,6 +43,7 @@ import os
 import plistlib
 import re
 import secrets
+import shlex
 import shutil
 import subprocess
 import sys
@@ -506,12 +507,22 @@ def cmd_sync_model(a) -> int:
     remote = r.stdout.splitlines()[0].strip()
 
     # -a keeps the snapshots/ -> blobs/ symlinks (scp -r would copy every file twice).
-    rsync = [f"{PREFIX}/bin/rsync", "-a", "--partial", "--info=progress2",
-             f"--rsync-path={PREFIX}/bin/rsync", "--mkpath",
-             str(local), f"{a.host}:{remote}/"]
+    # huggingface_hub 2.x adds a level: models--X/blobs/<hash> is itself a symlink
+    # into a cache-wide store (hub/blobs/<xx>/<hash>) that only exists on this Mac.
+    # --copy-unsafe-links sends links that leave the model folder as real files.
+    # The trailing slash makes the model folder the transfer root; without it
+    # rsync measures from hub/ and keeps those links as (dangling) links.
+    dest = f"{remote.rstrip('/')}/{repo_dir}"
+    rsync = [f"{PREFIX}/bin/rsync", "-a", "--copy-unsafe-links", "--partial",
+             "--info=progress2", f"--rsync-path={PREFIX}/bin/rsync", "--mkpath",
+             f"{local}/", f"{a.host}:{dest}/"]
     say("+ " + " ".join(rsync))
     if run(rsync).returncode:
         die("rsync failed; rerun to resume")
+    r = run(["ssh", a.host, f"find {shlex.quote(dest)} -type l ! -exec test -e {{}} \\; -print"],
+            capture_output=True, text=True)
+    if r.returncode or r.stdout.strip():
+        die(f"dangling symlinks in {a.host}:{dest} after the copy:\n{r.stdout.strip()}")
 
     entry = load_json(model_settings_file()).get("models", {}).get(mid)
     remote_cmd = ["ssh", a.host, f"{PREFIX}/bin/omlx-setup"]

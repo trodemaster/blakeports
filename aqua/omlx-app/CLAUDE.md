@@ -131,12 +131,20 @@ server will write the keychain secrets into `settings.json`.
   `omlx/_torch_stub.py` (`_TARGET_XGRAMMAR_VERSIONS`/`_TARGET_TVM_FFI_VERSIONS`), the way the
   release DMG does; oMLX's torch stub stands in for torch. Without them, models whose remote
   tokenizer code imports xgrammar (Qwen4) fail to load.
-- Models are usually in the Hugging Face cache (`model.model_dirs` in `settings.json`, e.g.
-  `~/.cache/huggingface/hub`). Copy one to another Mac with
-  `omlx-setup sync-model <ssh-alias> <org/name>`: MacPorts rsync with `-a` (keeps the
-  `snapshots/` → `blobs/` symlinks; **never `scp -r`**, it follows them and doubles the size),
-  resumable, then imports that model's settings on the remote and restarts oMLX there. Both
-  ends need this port. Use Blake's ssh aliases (see the `ssh` skill).
+- Models live in `model.model_dirs` from `settings.json` (far-star: `~/.cache/huggingface/hub`;
+  umac: `~/.omlx/models`). oMLX discovers both plain model folders and HF-cache entries
+  (`models--Org--Name/snapshots/<hash>/`) at the top level of any model dir.
+- Copy a model to another Mac with `omlx-setup sync-model <ssh-alias> <org/name>`: MacPorts
+  rsync, resumable, into the remote's first model dir as `models--Org--Name`, then a check for
+  dangling links, then it imports that model's model settings there and restarts oMLX.
+  Both ends need this port. Use Blake's ssh aliases (see the `ssh` skill). Layout gotcha that
+  shaped the rsync flags: with huggingface_hub 2.x (`hf` CLI), `snapshots/<hash>/<file>` →
+  `../../blobs/<hash>`, and **that** blob is itself a symlink into a cache-wide store,
+  `hub/blobs/<xx>/<hash>`, so the model folder alone holds <1 MB of real data. A plain
+  `rsync -a` of the folder copies dangling links; `scp -r` follows every link and doubles the
+  size. `sync-model` uses `--copy-unsafe-links` with a trailing slash on the source (the model
+  folder must be the transfer root or rsync treats `../../blobs/..` as inside it). The same
+  layout makes `du -shL` on a model folder count the data twice; `hf cache ls` shows the real size.
 - Models that ship Python (tokenizer/chat encoder) need `trust_remote_code: true` in their
   model settings. Read the `.py` files in the snapshot before turning it on.
 
