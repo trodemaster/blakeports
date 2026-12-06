@@ -3,7 +3,10 @@
 PortSystem          1.0
 PortGroup           github 1.0
 
-github.setup        jundot omlx 0.8.5 v
+# Tracks jundot/omlx main. Move the pin with ./omlx-bump (see CLAUDE.md);
+# don't hand-edit github.setup, version or checksums.
+github.setup        jundot omlx 8b153658c0452a7d0115ce3b8667b24337dd5386
+version             0.8.5.202612051141
 github.tarball_from archive
 name                omlx-app
 revision            0
@@ -16,16 +19,17 @@ supported_archs     arm64
 
 homepage            https://omlx.ai
 
-description         oMLX menu bar app for a MacPorts-based MLX server
+description         oMLX menu bar app and server for a MacPorts-based MLX setup
 
-long_description    {*}${description}. Builds only the native SwiftUI menu bar \
-                    app from the oMLX project, without the bundled Python \
-                    runtime. The server runs from a Python virtual \
-                    environment you create (see notes).
+long_description    {*}${description}. Builds the native SwiftUI menu bar \
+                    app from the oMLX project without the bundled Python \
+                    runtime, and installs the matching (patched) server \
+                    source plus omlx-setup, which installs that server into \
+                    a per-user Python virtual environment (see notes).
 
-checksums           rmd160  fc792864df106c846211bb39fcf97426a191f8f6 \
-                    sha256  be5479376125065bfd290cfed398ede1ff00ed37a52f57cdb869fc21f1232002 \
-                    size    60934109
+checksums           rmd160  0d5e4919f2867b2b627b1cc75298bccd53f78783 \
+                    sha256  3680bf889fe1c63448804247d88839eac774e1433757f4d06b7cef1338307ee9 \
+                    size    60963161
 
 if {${os.platform} ne "darwin" || ${os.major} < 24} {
     pre-fetch {
@@ -35,14 +39,25 @@ if {${os.platform} ne "darwin" || ${os.major} < 24} {
 }
 
 depends_run         port:python313 \
-                    port:py313-pip
+                    port:py313-pip \
+                    port:rsync
 
-# Find the user venv on Finder/login launches, add MacPorts to the server
-# PATH, and disable the in-app updater (it would install the release DMG).
-# Read the server API key and session secret from the login keychain and
-# pass them to the server as OMLX_API_KEY/OMLX_SECRET_KEY instead of
-# keeping them in settings.json; keep the key out of the dashboard URL.
-patchfiles          patch-macports-venv.diff
+# patch-macports-venv.diff (app): find the user venv on Finder/login launches,
+# add MacPorts to the server PATH, disable the in-app updater (it would
+# install the release DMG), read the server API key and session secret from
+# the login keychain and pass them as OMLX_API_KEY/OMLX_SECRET_KEY instead of
+# keeping them in settings.json, and keep the key out of the dashboard URL.
+# patch-server-env-secrets.diff (server): honour OMLX_SECRET_KEY and never
+# write env-supplied secrets back to settings.json.
+patchfiles          patch-macports-venv.diff \
+                    patch-server-env-secrets.diff
+
+# The server reports the port version, so `omlx-setup check` can tell a
+# server installed from this port apart from any other build.
+post-patch {
+    reinplace -E "s|^__version__ = \".*\"|__version__ = \"${version}\"|" \
+        ${worksrcpath}/omlx/_version.py
+}
 
 use_xcode           yes
 use_configure       no
@@ -72,6 +87,8 @@ build.args          -project oMLX.xcodeproj \
                     MARKETING_VERSION=${version} \
                     CURRENT_PROJECT_VERSION=1
 
+set server_dir      ${prefix}/share/${name}/server
+
 destroot {
     xinstall -d ${destroot}${applications_dir}
     copy ${app_build_dir}/Build/Products/Release/oMLX.app \
@@ -81,6 +98,27 @@ destroot {
     xinstall -m 0755 ${filespath}/omlx-app.in ${destroot}${prefix}/bin/omlx-app
     reinplace "s|@APPLICATIONS_DIR@|${applications_dir}|g" \
         ${destroot}${prefix}/bin/omlx-app
+
+    # Patched server source, same commit as the app. omlx-setup pip-installs
+    # it into the user venv. omlx_web (the dashboard) is packaged from
+    # apps/omlx-web, so that directory comes along.
+    xinstall -d ${destroot}${server_dir}/apps
+    foreach f {pyproject.toml setup.py README.md LICENSE} {
+        xinstall -m 0644 ${worksrcpath}/${f} ${destroot}${server_dir}/
+    }
+    copy ${worksrcpath}/omlx ${destroot}${server_dir}/
+    copy ${worksrcpath}/apps/omlx-web ${destroot}${server_dir}/apps/
+    fs-traverse f ${destroot}${server_dir} {
+        if {[file tail ${f}] eq "__pycache__" || [string match *.orig ${f}]} {
+            delete ${f}
+            continue
+        }
+    }
+
+    xinstall -m 0755 ${filespath}/omlx-setup.in ${destroot}${prefix}/bin/omlx-setup
+    reinplace -E "s|@PREFIX@|${prefix}|g; s|@PYTHON@|${prefix}/bin/python3.13|g; \
+        s|@VERSION@|${version}|g; s|@APPLICATIONS_DIR@|${applications_dir}|g" \
+        ${destroot}${prefix}/bin/omlx-setup
 }
 
 post-destroot {
@@ -88,24 +126,25 @@ post-destroot {
 }
 
 notes "
-oMLX.app is installed without Python. It runs the server from the venv at\
-~/.local/share/omlx/venv, so create that first:
+Finish the install as your user (not root), after every install or upgrade:
 
-    ${prefix}/bin/python3.13 -m venv ~/.local/share/omlx/venv
-    ~/.local/share/omlx/venv/bin/pip install 'omlx\[mcp\] @ git+https://github.com/jundot/omlx@v${version}'
+    omlx-setup
+
+It creates ~/.local/share/omlx/venv if needed, installs the server shipped\
+with this port (${version}, the same commit as oMLX.app) plus xgrammar,\
+restarts oMLX.app if it is running, and runs \"omlx-setup check\".\
+\"omlx-setup --help\" lists the rest (keychain-init, sync-model, ...).
 
 Then open ${applications_dir}/oMLX.app (Finder, Dock or a login item). The app\
 starts, stops and restarts the server itself, so stop any other oMLX server\
-on the same port first. To use a different interpreter, set\
-OMLX_PYTHON_OVERRIDE and start the app with ${prefix}/bin/omlx-app.
+on the same port first.
 
 Server secrets come from the login keychain (generic passwords, service\
-app.omlx.server, accounts api-key and secret-key) and are passed to the\
-server as OMLX_API_KEY and OMLX_SECRET_KEY. Leave auth.api_key and\
-auth.secret_key empty in ~/.omlx/settings.json, and allow the keychain\
-prompt after each install. A stock oMLX server writes env-supplied secrets\
-back to settings.json when it saves settings; use a server that keeps them\
-out (see the oMLX setup notes).
+app.omlx.server, accounts api-key and secret-key); \"omlx-setup keychain-init\"\
+creates them. The app passes them to the server as OMLX_API_KEY and\
+OMLX_SECRET_KEY and the patched server keeps them out of\
+~/.omlx/settings.json. Allow the keychain prompt (Always Allow) after each\
+install: the app is ad-hoc signed, so every build is a new identity.
 "
 
-github.livecheck.regex  {([0-9.]+)}
+github.livecheck.branch main

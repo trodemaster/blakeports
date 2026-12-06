@@ -1,0 +1,565 @@
+#!@PYTHON@ -I
+"""Set up and maintain the oMLX server venv for the MacPorts omlx-app port.
+
+Run as yourself (not root) after every `port install`/`port upgrade` of
+omlx-app. Without a subcommand it runs `install`.
+
+  omlx-setup [install] [--source DIR] [--no-restart] [--start]
+      Create ~/.local/share/omlx/venv if needed and install the patched oMLX
+      server this port ships (same commit as oMLX.app), plus xgrammar and
+      apache-tvm-ffi at the versions oMLX pins (--no-deps; oMLX's torch stub
+      stands in for torch). Then restart oMLX.app if it is running (--start
+      starts it if not), clear plaintext secrets from settings.json when the
+      keychain holds them, and run `check`.
+      --source DIR installs an editable checkout instead (for hacking on oMLX).
+  omlx-setup check
+      Report app/server versions, venv, xgrammar, keychain, settings.json
+      secrets and server health. Exit 1 if anything needs fixing.
+  omlx-setup restart [--start]
+      Quit oMLX.app (which stops its server), clear plaintext secrets, reopen.
+  omlx-setup keychain-init
+      Create the keychain items oMLX.app reads (service app.omlx.server,
+      accounts api-key, secret-key). Reuses the values in settings.json when
+      present so existing clients keep working, otherwise generates new ones.
+  omlx-setup model-dir
+      Print the server's model directories, one per line.
+  omlx-setup model-settings export MODEL_ID
+  omlx-setup model-settings import [--no-restart]  < settings.json-fragment
+      Print / merge per-model settings as {"<model id>": {...}}.
+  omlx-setup sync-model HOST MODEL [--no-settings]
+      rsync a model from this Mac's Hugging Face cache to HOST's model dir
+      (ssh alias; HOST needs omlx-app too), then copy its model settings and
+      restart oMLX there. MODEL is org/name or org--name.
+
+Port version: @VERSION@. Notes for maintainers: CLAUDE.md in the port dir
+(blakeports aqua/omlx-app).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import plistlib
+import re
+import secrets
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+from pathlib import Path
+
+PREFIX = "@PREFIX@"
+PYTHON = "@PYTHON@"
+PORT_VERSION = "@VERSION@"
+APP = Path("@APPLICATIONS_DIR@/oMLX.app")
+APP_BIN = APP / "Contents/MacOS/oMLX"
+SERVER_SRC = Path(PREFIX) / "share/omlx-app/server"
+VENV = Path.home() / ".local/share/omlx/venv"  # fixed: patch-macports-venv.diff looks here
+VENV_PY = VENV / "bin/python3"
+KEYCHAIN_SERVICE = "app.omlx.server"
+KEYCHAIN_ACCOUNTS = {"api_key": "api-key", "secret_key": "secret-key"}
+BOOTSTRAP = Path.home() / "Library/Application Support/oMLX/base-path"
+
+OK, WARN, FAIL = "ok  ", "WARN", "FAIL"
+
+
+# ---------------------------------------------------------------- helpers
+
+def say(msg: str = "") -> None:
+    print(msg, flush=True)
+
+
+def die(msg: str) -> "NoReturn":  # noqa: F821
+    print(f"omlx-setup: {msg}", file=sys.stderr)
+    sys.exit(1)
+
+
+def run(cmd: list[str], **kw) -> subprocess.CompletedProcess:
+    return subprocess.run(cmd, **kw)
+
+
+def base_path() -> Path:
+    """Same rule as omlx.settings.resolve_default_base_path()."""
+    if env := os.environ.get("OMLX_BASE_PATH"):
+        return Path(env).expanduser().resolve()
+    try:
+        raw = BOOTSTRAP.read_text(encoding="utf-8").strip()
+    except OSError:
+        raw = ""
+    return Path(raw).expanduser().resolve() if raw else Path.home() / ".omlx"
+
+
+def settings_file() -> Path:
+    return base_path() / "settings.json"
+
+
+def model_settings_file() -> Path:
+    return base_path() / "model_settings.json"
+
+
+def load_json(path: Path) -> dict:
+    try:
+        return json.loads(path.read_text())
+    except FileNotFoundError:
+        return {}
+
+
+def write_json(path: Path, data: dict) -> None:
+    """Atomic write that keeps the file's mode (settings.json is 0600)."""
+    mode = path.stat().st_mode & 0o777 if path.exists() else 0o600
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    with os.fdopen(fd, "w") as f:
+        json.dump(data, f, indent=2)
+        f.write("\n")
+    os.chmod(tmp, mode)
+    os.replace(tmp, path)
+
+
+def server_addr() -> tuple[str, int]:
+    srv = load_json(settings_file()).get("server", {})
+    host = srv.get("host") or "127.0.0.1"
+    if host in ("0.0.0.0", "::"):
+        host = "127.0.0.1"
+    return host, int(srv.get("port") or 8000)
+
+
+def healthy() -> dict | None:
+    host, port = server_addr()
+    try:
+        with urllib.request.urlopen(f"http://{host}:{port}/health", timeout=2) as r:
+            return json.load(r)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def pids(pattern: str, exact: bool = False) -> list[int]:
+    r = run(["pgrep", "-x" if exact else "-f", pattern], capture_output=True, text=True)
+    return [int(p) for p in r.stdout.split()]
+
+
+def app_pids() -> list[int]:
+    return pids(str(APP_BIN))
+
+
+def server_pids() -> list[int]:
+    return pids("omlx-server", exact=True)
+
+
+def keychain_has(account: str) -> bool:
+    # No -w: checks existence without reading the secret (no prompt).
+    r = run(["security", "find-generic-password", "-s", KEYCHAIN_SERVICE, "-a", account],
+            capture_output=True)
+    return r.returncode == 0
+
+
+def keychain_complete() -> bool:
+    return all(keychain_has(a) for a in KEYCHAIN_ACCOUNTS.values())
+
+
+def venv_info() -> dict | None:
+    """What is installed in the venv, read by the venv's own Python."""
+    if not VENV_PY.exists():
+        return None
+    probe = r"""
+import importlib.metadata as md, importlib.util, json, re, pathlib
+out = {}
+def ver(name):
+    try: return md.version(name)
+    except md.PackageNotFoundError: return None
+out["omlx"] = ver("omlx")
+out["xgrammar"] = ver("xgrammar")
+out["tvm_ffi"] = ver("apache-tvm-ffi")
+out["mlx"] = ver("mlx")
+try:
+    du = md.distribution("omlx").read_text("direct_url.json")
+    d = json.loads(du) if du else {}
+    out["editable"] = bool(d.get("dir_info", {}).get("editable"))
+    out["source_url"] = d.get("url")
+except Exception:
+    out["editable"] = False
+spec = importlib.util.find_spec("omlx")  # does not import the package
+if spec and spec.submodule_search_locations:
+    stub = pathlib.Path(list(spec.submodule_search_locations)[0]) / "_torch_stub.py"
+    if stub.exists():
+        t = stub.read_text()
+        for key, name in (("_TARGET_XGRAMMAR_VERSIONS", "xgrammar_pin"),
+                          ("_TARGET_TVM_FFI_VERSIONS", "tvm_ffi_pin")):
+            m = re.search(key + r'\s*=\s*\(\s*"([^"]+)"', t)
+            out[name] = m.group(1) if m else None
+print(json.dumps(out))
+"""
+    r = run([str(VENV_PY), "-I", "-c", probe], capture_output=True, text=True)
+    if r.returncode:
+        return {"error": r.stderr.strip().splitlines()[-1] if r.stderr.strip() else "probe failed"}
+    return json.loads(r.stdout)
+
+
+def app_version() -> str | None:
+    try:
+        with open(APP / "Contents/Info.plist", "rb") as f:
+            return plistlib.load(f).get("CFBundleShortVersionString")
+    except OSError:
+        return None
+
+
+def pip(*args: str) -> None:
+    cmd = [str(VENV_PY), "-m", "pip", "--disable-pip-version-check", *args]
+    say("+ " + " ".join(cmd))
+    if run(cmd).returncode:
+        die("pip failed (see above)")
+
+
+# ------------------------------------------------------- app start / stop
+
+def wait_gone(timeout: float) -> bool:
+    deadline = time.time() + timeout
+    while app_pids() or server_pids():
+        if time.time() > deadline:
+            return False
+        time.sleep(0.5)
+    return True
+
+
+def stop_app() -> bool:
+    """Quit oMLX.app; its server exits with it. Returns True if it was running.
+
+    SIGTERM is what the menu bar "Quit oMLX" amounts to: the app stops its
+    server child and exits. A server left behind (app crashed) gets SIGTERM too.
+    """
+    if not app_pids():
+        if server_pids():
+            say(f"{WARN} an omlx-server is running outside oMLX.app; left alone. Stop it "
+                "before relying on settings edits.")
+        return False
+    was_running = True
+    for pid in app_pids():
+        os.kill(pid, 15)
+    if not wait_gone(30):
+        for pid in server_pids():
+            os.kill(pid, 15)
+        wait_gone(15)
+    if app_pids() or server_pids():
+        die("oMLX.app / omlx-server did not exit; quit it from the menu bar and rerun")
+    return was_running
+
+
+def start_app(timeout: float = 180) -> None:
+    if run(["open", str(APP)]).returncode:
+        die(f"could not open {APP} (no GUI login session? log in at the console first)")
+    say("Waiting for the oMLX server...")
+    deadline = time.time() + timeout
+    hinted = False
+    while time.time() < deadline:
+        if healthy():
+            say("oMLX server is up.")
+            return
+        # Each port build is a new ad-hoc signature, so the app's first keychain
+        # read after an install raises a prompt and the server waits on it.
+        # SecurityAgent lingers after prompts close, so this is only a hint.
+        if not hinted and pids("SecurityAgent.bundle"):
+            say(">>> If a keychain prompt is on this Mac's screen, choose \"Always Allow\" "
+                "(once per item); the server starts after that.")
+            hinted = True
+        time.sleep(2)
+    host, port = server_addr()
+    if pids("SecurityAgent.bundle"):
+        die(f"server not up on {host}:{port} after {timeout:.0f}s. Most likely the keychain "
+            "prompt is still open on this Mac's screen: choose \"Always Allow\" and the server "
+            "starts (check with `omlx-setup check`). Otherwise see "
+            "~/Library/Application Support/oMLX/logs/server.log")
+    die(f"server not healthy on {host}:{port} after {timeout:.0f}s; see "
+        "~/Library/Application Support/oMLX/logs/server.log")
+
+
+def scrub_secrets() -> None:
+    """Blank auth secrets in settings.json if the keychain holds them.
+
+    Only while the server is stopped: the running server rewrites the file.
+    Never blanks the only copy (keychain incomplete -> leave it, check warns).
+    """
+    path = settings_file()
+    data = load_json(path)
+    auth = data.get("auth", {})
+    leaked = [k for k in KEYCHAIN_ACCOUNTS if auth.get(k)]
+    if not leaked:
+        return
+    if not keychain_complete():
+        say(f"{WARN} settings.json holds {', '.join(leaked)} but the keychain is incomplete; "
+            "left as is (run `omlx-setup keychain-init`).")
+        return
+    for k in leaked:
+        auth[k] = ""
+    write_json(path, data)
+    say(f"Cleared {', '.join(leaked)} from {path} (the keychain has them).")
+
+
+def restart(start_if_stopped: bool = False, edit=None) -> None:
+    """Stop the app, apply edits + scrub while stopped, start it again."""
+    was_running = stop_app()
+    if edit:
+        edit()
+    scrub_secrets()
+    if was_running or start_if_stopped:
+        start_app()
+    else:
+        say("oMLX.app was not running; start it from Finder/Dock or `omlx-setup restart --start`.")
+
+
+# ---------------------------------------------------------------- commands
+
+def cmd_install(a) -> int:
+    if os.geteuid() == 0:
+        die("run as your user, not root (the venv lives in your home)")
+    if not VENV_PY.exists():
+        say(f"Creating venv {VENV} with {PYTHON}")
+        VENV.parent.mkdir(parents=True, exist_ok=True)
+        if run([PYTHON, "-m", "venv", str(VENV)]).returncode:
+            die("venv creation failed")
+    pip("install", "-q", "--upgrade", "pip")
+
+    if a.source:
+        src = Path(a.source).expanduser().resolve()
+        if not (src / "pyproject.toml").exists():
+            die(f"{src} is not an oMLX checkout")
+        pip("install", "-e", f"{src}[mcp]")
+    else:
+        if not (SERVER_SRC / "pyproject.toml").exists():
+            die(f"{SERVER_SRC} missing; is omlx-app installed?")
+        # pip builds in the source tree, which is root-owned: build from a copy.
+        with tempfile.TemporaryDirectory(prefix="omlx-setup-") as tmp:
+            src = Path(tmp) / "omlx"
+            shutil.copytree(SERVER_SRC, src, symlinks=True)
+            pip("install", "--upgrade", f"omlx[mcp] @ {src.as_uri()}")
+
+    info = venv_info() or {}
+    want = [f"xgrammar=={info['xgrammar_pin']}" if info.get("xgrammar_pin") else None,
+            f"apache-tvm-ffi=={info['tvm_ffi_pin']}" if info.get("tvm_ffi_pin") else None]
+    have = [info.get("xgrammar"), info.get("tvm_ffi")]
+    if None in want:
+        say(f"{WARN} could not read xgrammar pins from omlx/_torch_stub.py; skipping xgrammar")
+    elif [w.split("==")[1] for w in want] != have:
+        pip("install", "--no-deps", *want)
+
+    if a.no_restart:
+        say("Not restarting (--no-restart); the running server keeps the old code until restart.")
+    else:
+        restart(start_if_stopped=a.start)
+    return cmd_check(a)
+
+
+def cmd_check(_a=None) -> int:
+    worst = OK
+    def line(level: str, msg: str) -> None:
+        nonlocal worst
+        if level == FAIL or (level == WARN and worst == OK):
+            worst = level
+        say(f"[{level}] {msg}")
+
+    say(f"omlx-app port {PORT_VERSION}")
+    av = app_version()
+    if av is None:
+        line(FAIL, f"{APP} not found")
+    else:
+        line(OK if av == PORT_VERSION else WARN, f"oMLX.app {av}")
+
+    info = venv_info()
+    if info is None:
+        line(FAIL, f"no venv at {VENV}: run `omlx-setup`")
+    elif "error" in info:
+        line(FAIL, f"venv probe failed: {info['error']}")
+    else:
+        v = info.get("omlx")
+        if v is None:
+            line(FAIL, "oMLX not installed in the venv: run `omlx-setup`")
+        elif info.get("editable"):
+            line(WARN, f"server {v} is an editable checkout ({info.get('source_url')}), not the port's")
+        else:
+            line(OK if v == PORT_VERSION else FAIL,
+                 f"server {v}" + ("" if v == PORT_VERSION else " != port: run `omlx-setup`"))
+        xp, tp = info.get("xgrammar_pin"), info.get("tvm_ffi_pin")
+        xg_ok = info.get("xgrammar") == xp and info.get("tvm_ffi") == tp
+        line(OK if xg_ok else FAIL,
+             f"xgrammar {info.get('xgrammar')} / apache-tvm-ffi {info.get('tvm_ffi')} "
+             f"(pinned {xp} / {tp})" + ("" if xg_ok else ": run `omlx-setup`"))
+
+    kc = {a: keychain_has(a) for a in KEYCHAIN_ACCOUNTS.values()}
+    if all(kc.values()):
+        line(OK, f"keychain items present (service {KEYCHAIN_SERVICE})")
+    else:
+        missing = [a for a, ok in kc.items() if not ok]
+        line(WARN, f"keychain missing {', '.join(missing)}: run `omlx-setup keychain-init`")
+
+    auth = load_json(settings_file()).get("auth", {})
+    leaked = [k for k in KEYCHAIN_ACCOUNTS if auth.get(k)]
+    if leaked:
+        line(WARN if not all(kc.values()) else FAIL,
+             f"{settings_file()} has plaintext {', '.join(leaked)}"
+             + (": run `omlx-setup restart`" if all(kc.values()) else ""))
+    else:
+        line(OK, "no secrets in settings.json")
+
+    h = healthy()
+    host, port = server_addr()
+    if h:
+        pool = h.get("engine_pool", {})
+        line(OK, f"server healthy on {host}:{port} ({pool.get('model_count')} models, "
+                 f"{pool.get('loaded_count')} loaded)")
+    elif app_pids():
+        line(WARN, f"oMLX.app running but no healthy server on {host}:{port}")
+    else:
+        line(WARN, "oMLX.app not running")
+    return 1 if worst == FAIL else 0
+
+
+def cmd_restart(a) -> int:
+    restart(start_if_stopped=a.start)
+    return cmd_check(a)
+
+
+def cmd_keychain_init(_a) -> int:
+    auth = load_json(settings_file()).get("auth", {})
+    gen = {"api_key": lambda: secrets.token_urlsafe(36), "secret_key": lambda: secrets.token_hex(32)}
+    labels = {"api_key": "oMLX API key", "secret_key": "oMLX session secret"}
+    script = []
+    for field, account in KEYCHAIN_ACCOUNTS.items():
+        if keychain_has(account):
+            say(f"keychain {account}: already present, left alone")
+            continue
+        value = auth.get(field) or gen[field]()
+        if '"' in value or "\n" in value:
+            die(f"settings.json {field} contains a quote/newline; set the keychain item by hand")
+        source = "settings.json" if auth.get(field) else "generated"
+        script.append(f'add-generic-password -U -s {KEYCHAIN_SERVICE} -a {account} '
+                      f'-l "{labels[field]}" -w "{value}"')
+        say(f"keychain {account}: adding ({source})")
+    if script:
+        # Values go to `security -i` on stdin, never argv.
+        r = run(["security", "-i"], input="\n".join(script) + "\n", text=True, capture_output=True)
+        if r.returncode or not keychain_complete():
+            die(f"security failed: {r.stderr.strip()}")
+        say("Done. Restart oMLX.app (`omlx-setup restart`) and choose Always Allow at the "
+            "keychain prompt; the restart also clears the secrets from settings.json.")
+    return 0
+
+
+def model_dirs() -> list[Path]:
+    """Same rule as omlx.settings.ModelSettings.get_model_dirs()."""
+    m = load_json(settings_file()).get("model", {})
+    dirs = m.get("model_dirs") or ([m["model_dir"]] if m.get("model_dir") else [])
+    return [Path(d).expanduser() for d in dirs] or [base_path() / "models"]
+
+
+def cmd_model_dir(_a) -> int:
+    for d in model_dirs():
+        say(str(d))
+    return 0
+
+
+def model_id(name: str) -> str:
+    return name.strip("/").replace("/", "--")
+
+
+def cmd_model_settings(a) -> int:
+    path = model_settings_file()
+    if a.action == "export":
+        entry = load_json(path).get("models", {}).get(model_id(a.model))
+        if entry is None:
+            die(f"no settings for {model_id(a.model)} in {path}")
+        say(json.dumps({model_id(a.model): entry}, indent=2))
+        return 0
+
+    incoming = json.load(sys.stdin)
+    if not isinstance(incoming, dict) or not all(isinstance(v, dict) for v in incoming.values()):
+        die('expected {"<model id>": {...settings...}} on stdin')
+
+    def edit() -> None:
+        data = load_json(path) or {"version": 1, "models": {}}
+        models = data.setdefault("models", {})
+        for mid, s in incoming.items():
+            models.setdefault(mid, {}).update(s)
+            say(f"model settings for {mid}: {', '.join(sorted(s))}")
+        write_json(path, data)
+
+    if a.no_restart:
+        edit()
+        say("Written without restart; the running server may overwrite it. Restart soon.")
+    else:
+        restart(edit=edit)
+    return 0
+
+
+def cmd_sync_model(a) -> int:
+    mid = model_id(a.model)
+    repo_dir = "models--" + mid
+    local = next((d / repo_dir for d in model_dirs() if (d / repo_dir).is_dir()), None)
+    if local is None:
+        die(f"{repo_dir} not found in this Mac's model dirs (`omlx-setup model-dir`); only "
+            "Hugging Face cache layouts are supported")
+
+    r = run(["ssh", a.host, f"{PREFIX}/bin/omlx-setup", "model-dir"], capture_output=True, text=True)
+    if r.returncode or not r.stdout.strip():
+        die(f"`omlx-setup model-dir` failed on {a.host}: {r.stderr.strip()} (omlx-app installed there?)")
+    remote = r.stdout.splitlines()[0].strip()
+
+    # -a keeps the snapshots/ -> blobs/ symlinks (scp -r would copy every file twice).
+    rsync = [f"{PREFIX}/bin/rsync", "-a", "--partial", "--info=progress2",
+             f"--rsync-path={PREFIX}/bin/rsync", "--mkpath",
+             str(local), f"{a.host}:{remote}/"]
+    say("+ " + " ".join(rsync))
+    if run(rsync).returncode:
+        die("rsync failed; rerun to resume")
+
+    entry = load_json(model_settings_file()).get("models", {}).get(mid)
+    remote_cmd = ["ssh", a.host, f"{PREFIX}/bin/omlx-setup"]
+    if entry and not a.no_settings:
+        say(f"Copying model settings for {mid} to {a.host} and restarting oMLX there")
+        r = run(remote_cmd + ["model-settings", "import"], input=json.dumps({mid: entry}), text=True)
+    else:
+        say(f"Restarting oMLX on {a.host} so it finds the model")
+        r = run(remote_cmd + ["restart"])
+    return r.returncode
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(prog="omlx-setup", description=__doc__.split("\n")[0],
+                                 formatter_class=argparse.RawDescriptionHelpFormatter,
+                                 epilog="\n".join(__doc__.split("\n")[2:]))
+    sub = ap.add_subparsers(dest="cmd")
+
+    p = sub.add_parser("install")
+    p.add_argument("--source", metavar="DIR")
+    p.add_argument("--no-restart", action="store_true")
+    p.add_argument("--start", action="store_true")
+    sub.add_parser("check")
+    p = sub.add_parser("restart")
+    p.add_argument("--start", action="store_true")
+    sub.add_parser("keychain-init")
+    sub.add_parser("model-dir")
+    p = sub.add_parser("model-settings")
+    p.add_argument("action", choices=["export", "import"])
+    p.add_argument("model", nargs="?")
+    p.add_argument("--no-restart", action="store_true")
+    p = sub.add_parser("sync-model")
+    p.add_argument("host")
+    p.add_argument("model")
+    p.add_argument("--no-settings", action="store_true")
+
+    argv = sys.argv[1:] or ["install"]
+    if argv[0].startswith("-") and argv[0] not in ("-h", "--help"):
+        argv = ["install", *argv]
+    a = ap.parse_args(argv)
+    if a.cmd == "model-settings" and a.action == "export" and not a.model:
+        ap.error("model-settings export needs MODEL_ID")
+    return {
+        "install": cmd_install, "check": cmd_check, "restart": cmd_restart,
+        "keychain-init": cmd_keychain_init, "model-dir": cmd_model_dir,
+        "model-settings": cmd_model_settings, "sync-model": cmd_sync_model,
+    }[a.cmd](a)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
