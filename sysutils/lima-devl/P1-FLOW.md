@@ -77,8 +77,10 @@ guest hangs. The serial log is rewritten on every boot, so read it before restar
      macOS refuses both the rename of the home and `dscl -create … NFSHomeDirectory`
      (`ODErrorRecordPermissionError`, even with `-u`/`-P`).
 4. **Build cidata** (hostagent, before every start). While `vz-guest-password` exists
-   (always, for these instances), `GenerateISO9660` adds `guest-provisioning-password`,
-   containing the password. Its presence tells fakecloudinit that Setup Assistant
+   (always, for these instances), `GenerateISO9660` adds an empty `guest-provisioning`
+   marker (r17: the password is no longer on cidata, which every guest user can read; the
+   disk patch writes it to root-only `/private/var/tmp/lima-guest-provisioning-password`,
+   which the agent reads, checks with `lstat`, and deletes after adopting). Its presence tells fakecloudinit that Setup Assistant
    creates the user, so it adopts the account instead of running `sysadminctl`. It
    is a separate file so `user-data` stays strictly cloud-config. If
    `osOpts.Darwin.autoLogin` is set, A1's empty `auto-login` file is there too.
@@ -114,7 +116,7 @@ guest, its own commit and PR). And the default host-home mount is a symlink at
 Assistant made the home there. That happened in the r11 test, and the move then renamed
 the symlink.
 
-For the Lima user, `createUser` sees `guest-provisioning-password` on cidata. If
+For the Lima user, `createUser` sees the `guest-provisioning` marker on cidata. If
 `user.home/.ssh/authorized_keys` exists, the account was set up on an earlier boot and it
 is skipped. (Not "the home exists": Setup Assistant creates the home itself, so with
 `user.home` = `/Users/<user>` that would skip before Lima's files are in.) Otherwise it
@@ -258,13 +260,13 @@ osascript -e 'tell application "System Events" to set visible of (first process 
   the code (`os.Symlink` without parents); not reproduced on a guest.
 - **An interrupted first boot (r14).** macOS guests run no guest agent daemon, so the host
   can't tell when the first boot finished, and the marker is removed once `Start` returns.
-  The password stays on cidata, so if the first boot dies after Setup Assistant created
+  The password file stays in `/private/var/tmp` until adoption succeeds, so if the first boot dies after Setup Assistant created
   the account, the next boot adopts it and moves the home. If it dies before Setup
   Assistant ran, the next start has no provisioning options and there is no
   `.AppleSetupDone`, so Setup Assistant would run interactively; the docs say to recreate
   the instance. Neither case is tested on a guest yet.
-- **The password is stored in plain text** in the instance directory (`0600`) and on
-  cidata on every boot, as for the classic path's `~/password`.
+- **The password is stored in plain text** in the instance directory (`0600`) and, until adopted, in a root-only 0600 file in the guest;
+  guest only in root-owned files (`~/password` 0400, kcpassword) after r17.
 - **Changing the password breaks auto-login** (confirmed 2026-11-17): kcpassword keeps
   the old one. The A1 docs say so.
 - **The `kcpassword` encoding is reverse engineered.** The 11-byte key and 12-byte padding

@@ -17,7 +17,7 @@ set w1_rev  7
 set b2_rev  20
 set a1_rev  3
 set z1_rev  3
-set p1_rev  16
+set p1_rev  17
 
 description         Lima ${version} | I1:r${i1_rev} W1:r${w1_rev} B2:r${b2_rev} A1:r${a1_rev} Z1:r${z1_rev} P1:r${p1_rev} | off: B4, M1 (G1, G3, G4, B1, V1 upstream)
 
