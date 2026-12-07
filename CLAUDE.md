@@ -129,8 +129,10 @@ changes, so syncing is a real update, not a copy):
   `Computer/blakeports/open/netatalk-client *.md`, and wait for the user's review.
 - [ ] Keep working netatalk_client upstream: file the issues (after the
   user's review) and open PRs for fixes, one at a time.
-- [ ] Get the `netatalk_client` port into MacPorts (macports-ports PR,
-  reviewed by the user first).
+- [ ] Get blakeports' `netatalk_client` into MacPorts. The port is already
+  there at 0.9.4 (macports-ports PR
+  [#32573](https://github.com/macports/macports-ports/pull/32573), checked
+  2026-12-06), so this is an update PR, reviewed by the user first.
 - [ ] far-star: ports restored (macfuse 5.4.0, October netatalk_client); the
   user still has to re-enable the macFUSE extension there.
 
