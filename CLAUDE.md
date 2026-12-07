@@ -127,6 +127,10 @@ changes, so syncing is a real update, not a copy):
   holds a killed daemon's mount for a minute, and #1222 (both TODO in the
   tests). Issue texts are drafted in the orac vault,
   `Computer/blakeports/open/netatalk-client *.md`, and wait for the user's review.
+- [ ] Keep working netatalk_client upstream: file the issues (after the
+  user's review) and open PRs for fixes, one at a time.
+- [ ] Get the `netatalk_client` port into MacPorts (macports-ports PR,
+  reviewed by the user first).
 - [ ] far-star: ports restored (macfuse 5.4.0, October netatalk_client); the
   user still has to re-enable the macFUSE extension there.
 
