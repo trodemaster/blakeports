@@ -140,6 +140,20 @@ changes, so syncing is a real update, not a copy):
   `preferred_hosts mirror.fcix.net` workaround. Waiting on ryandesign. Runner data from `Fetch speed` runs 44440298079 and
   44453169662; findings/ write-up not done.
 
+**lima-devl (macOS guests)** — per-patch detail in
+[sysutils/lima-devl/TODO.md](sysutils/lima-devl/TODO.md). Nothing goes
+upstream without the user's review.
+
+- [ ] P1 password commit `23a2e96a` (`macports/p1-port`, local only): needs
+  the user's sign-off and squashing into the P1 feature commit before any
+  PR. The wrong-owner/mode refusal path is untested and has no unit test.
+- [ ] P1 r17 is green on macOS 26 and 27 (2026-12-06); still to build on
+  macOS_15 (umac, started by the user).
+- [ ] Upstream, waiting for replies: issue
+  [#5953](https://github.com/lima-vm/lima/issues/5953)
+  (`suppressFirstLoginSetup` broken on 27) and the password reply on
+  [#5516](https://github.com/lima-vm/lima/issues/5516).
+
 **Infrastructure reminders:**
 
 - [ ] Back up the packages.jibb.tv signing key,
