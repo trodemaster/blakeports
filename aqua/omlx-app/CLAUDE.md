@@ -45,6 +45,11 @@ omlx-app revision 2 the script lives in `sysutils/omlx-setup`:
 - upstream bumps `_version.py` at release time, so every main commit after release X is
   `X.<time>`, which sorts **above X and below X+1**. Moving between commit and tag pins in either
   direction never needs an epoch, as long as you don't pin an older commit than the current one.
+- **Release candidates break that for tag pins.** Main between rc1 and the release is
+  `0.8.6rc1.<time>` (first pinned 2026-12-08). MacPorts `vercmp` puts that above `0.8.5.*` and
+  below `0.8.6.<time>` (fine), but **above the plain tag `0.8.6`**. After an rc pin, move to
+  the next main commit (`0.8.6.<time>`), not to the `v0.8.6` tag, or that tag pin needs an
+  `epoch` bump.
 - `revision` resets to 0 on every bump. Bump `revision` only for a port-side change
   (patch, script, Portfile logic) on the same pin, because other machines need it.
 - The same version string is the app's `CFBundleShortVersionString` (`MARKETING_VERSION`)

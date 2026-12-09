@@ -5,11 +5,11 @@ PortGroup           github 1.0
 
 # Tracks jundot/omlx main. Move the pin with ./omlx-bump (see CLAUDE.md);
 # don't hand-edit github.setup, version or checksums.
-github.setup        jundot omlx 8b153658c0452a7d0115ce3b8667b24337dd5386
-version             0.8.5.202612051141
+github.setup        jundot omlx 8afab1cf8927a5cfc965b9f1b5e5c0efc3bcbcb0
+version             0.8.6rc1.202612080900
 github.tarball_from archive
 name                omlx-app
-revision            2
+revision            0
 
 categories          aqua llm
 maintainers         {@trodemaster icloud.com:manuals-unread2u} openmaintainer
@@ -27,9 +27,9 @@ long_description    {*}${description}. Builds the native SwiftUI menu bar \
                     source. omlx-setup (a dependency) installs that server \
                     into a per-user Python virtual environment (see notes).
 
-checksums           rmd160  0d5e4919f2867b2b627b1cc75298bccd53f78783 \
-                    sha256  3680bf889fe1c63448804247d88839eac774e1433757f4d06b7cef1338307ee9 \
-                    size    60963161
+checksums           rmd160  b3d244372cfc60de368effc13d7e8fa2967d2465 \
+                    sha256  ad28ea89ecbdff25674d2a5cc8604e0d5cf3361ea5d2c652503df3e6bdaab243 \
+                    size    61026683
 
 if {${os.platform} ne "darwin" || ${os.major} < 24} {
     pre-fetch {
@@ -55,8 +55,14 @@ patchfiles          patch-macports-venv.diff \
 
 # The server reports the port version, so `omlx-setup check` can tell a
 # server installed from this port apart from any other build.
+# PEP 440 allows nothing but .postN/.devN/+local after a pre-release, so pip
+# rejects 0.8.6rc1.202612080900; the server and app get 0.8.6rc1.post202612080900.
+# Plain versions (0.8.5.202612051141) are unchanged. ${version} stays as is
+# because MacPorts sorts it correctly (see CLAUDE.md, "Versioning").
+regsub {^(.*(?:a|b|rc)[0-9]+)\.([0-9]+)$} ${version} {\1.post\2} omlx_version
+
 post-patch {
-    reinplace -E "s|^__version__ = \".*\"|__version__ = \"${version}\"|" \
+    reinplace -E "s|^__version__ = \".*\"|__version__ = \"${omlx_version}\"|" \
         ${worksrcpath}/omlx/_version.py
 }
 
@@ -85,7 +91,7 @@ build.args          -project oMLX.xcodeproj \
                     CODE_SIGN_IDENTITY=- \
                     CODE_SIGNING_REQUIRED=NO \
                     CODE_SIGNING_ALLOWED=NO \
-                    MARKETING_VERSION=${version} \
+                    MARKETING_VERSION=${omlx_version} \
                     CURRENT_PROJECT_VERSION=1
 
 set server_dir      ${prefix}/share/${name}/server
@@ -127,7 +133,7 @@ Finish the install as your user (not root), after every install or upgrade:
     omlx-setup
 
 It creates ~/.local/share/omlx/venv if needed, installs the server shipped\
-with this port (${version}, the same commit as oMLX.app) plus xgrammar,\
+with this port (${omlx_version}, the same commit as oMLX.app) plus xgrammar,\
 restarts oMLX.app if it is running, and runs \"omlx-setup check\".\
 \"omlx-setup --help\" lists the rest (keychain-init, sync-model, ...).
 
