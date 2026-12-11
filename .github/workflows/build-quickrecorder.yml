@@ -1,0 +1,130 @@
+name: Build quickrecorder
+
+# Automatic runs on macOS 15, 26 and 27 (the app targets macOS 14.2+).
+
+on:
+  push:
+    paths: ['aqua/quickrecorder/**']
+    branches: [main]
+  pull_request:
+    paths: ['aqua/quickrecorder/**']
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: 'Branch to build from'
+        required: false
+        default: 'main'
+        type: string
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  setup-matrix:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.set-matrix.outputs.matrix }}
+    steps:
+      - name: Generate build matrix
+        id: set-matrix
+        run: |
+          MATRIX='{"include":['
+          FIRST=true
+
+          add() {
+            [[ "$FIRST" == "false" ]] && MATRIX+=','
+            MATRIX+="{\"platform\":\"$1\",\"runner\":\"$1\",\"port\":\"aqua/quickrecorder\"}"
+            FIRST=false
+          }
+
+          add macOS_15
+          add macOS_26
+          add macOS_27
+
+          MATRIX+=']}'
+
+          echo "matrix=$MATRIX" >> $GITHUB_OUTPUT
+          echo "Generated matrix for trigger: ${{ github.event_name }}"
+          echo "$MATRIX" | jq '.'
+
+  build-quickrecorder:
+    needs: setup-matrix
+    name: build-quickrecorder (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      matrix: ${{ fromJSON(needs.setup-matrix.outputs.matrix) }}
+      fail-fast: false
+
+    steps:
+      - name: Gather system information
+        id: system-info
+        continue-on-error: true
+        run: |
+          echo "Running on: ${{ matrix.platform }}"
+          echo "Building port: quickrecorder"
+          echo "Building from branch: ${{ inputs.branch || github.ref_name }}"
+
+          # Use centralized system info script
+          eval $(./scripts/getsysteminfo)
+
+          echo "macos_version=${MACOS_VERSION}" >> $GITHUB_OUTPUT
+          echo "macos_major=${MACOS_MAJOR}" >> $GITHUB_OUTPUT
+          echo "macos_minor=${MACOS_MINOR}" >> $GITHUB_OUTPUT
+          echo "macos_build=${MACOS_BUILD}" >> $GITHUB_OUTPUT
+          echo "arch=${ARCH}" >> $GITHUB_OUTPUT
+          echo "xcode_version=${XCODE_VERSION}" >> $GITHUB_OUTPUT
+          echo "clt_version=${CLT_VERSION}" >> $GITHUB_OUTPUT
+
+          echo ""
+          echo "System Information:"
+          sw_vers || echo "⚠️  Could not determine macOS version"
+          echo ""
+          echo "Xcode Version: ${XCODE_VERSION}"
+          echo "Command Line Tools: ${CLT_VERSION}"
+          echo "Architecture: ${ARCH}"
+
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.branch || github.ref }}
+
+      - name: Setup MacPorts and BlakePorts Environment
+        run: ./scripts/installmacports
+
+      - name: Lint portfile
+        run: |
+          source ./setupenv.bash
+          port lint --nitpick ${{ matrix.port }}
+
+      - name: Clean existing installation
+        run: |
+          source ./setupenv.bash
+          if port installed quickrecorder | grep -q quickrecorder; then
+            echo "Removing existing quickrecorder installation..."
+            sudo port uninstall quickrecorder
+            sudo port clean --dist quickrecorder
+          else
+            echo "No existing quickrecorder installation found"
+          fi
+
+      - name: Install dependencies
+        run: ./scripts/install-deps quickrecorder
+
+      - name: Build port
+        run: |
+          source ./setupenv.bash
+          sudo port -v install quickrecorder
+
+      - name: Verify installation
+        run: |
+          source ./setupenv.bash
+          port installed quickrecorder
+          APP=/Applications/MacPorts/QuickRecorder.app
+          ls -la "$APP/Contents/MacOS/"
+          codesign --verify --deep --strict "$APP"
+          lipo -archs "$APP/Contents/MacOS/QuickRecorder"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print :OSAScriptingDefinition' "$APP/Contents/Info.plist"
+          test -f "$APP/Contents/Resources/Scriptable.sdef"

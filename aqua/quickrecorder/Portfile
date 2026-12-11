@@ -1,0 +1,87 @@
+# -*- coding: utf-8; mode: tcl; tab-width: 4; indent-tabs-mode: nil; c-basic-offset: 4 -*- vim:fenc=utf-8:ft=tcl:et:sw=4:ts=4:sts=4
+
+PortSystem          1.0
+PortGroup           github 1.0
+
+github.setup        lihaoyun6 QuickRecorder 1.6.9
+github.tarball_from archive
+name                quickrecorder
+revision            0
+
+categories          aqua multimedia
+maintainers         {@trodemaster icloud.com:manuals-unread2u} openmaintainer
+license             AGPL-3
+platforms           {darwin >= 23}
+
+description         lightweight screen recorder built on ScreenCaptureKit
+
+long_description    QuickRecorder is a lightweight screen recorder for macOS \
+                    built on ScreenCaptureKit. It records a screen, an area, \
+                    a window, an application or system audio, with optional \
+                    microphone, HDR and alpha channel support. Recording \
+                    can be driven with AppleScript (osascript).
+
+checksums           rmd160  daf7779aad3c6aba47e82bacdfaf6493d27c052c \
+                    sha256  8207f9156ad79952c5390511f7f0149eb03f2ace75484db6fe190b2f77e16dc5 \
+                    size    3209793
+
+if {${os.platform} ne "darwin" || ${os.major} < 23} {
+    pre-fetch {
+        ui_error "${name} requires macOS 14 or later."
+        return -code error "incompatible macOS version"
+    }
+}
+
+use_xcode           yes
+use_configure       no
+universal_variant   no
+
+build.type          xcode
+build.target        build
+
+# SwiftPM fetches Sparkle, KeyboardShortcuts, SwiftLAME and others from
+# GitHub, so this build needs network. SwiftPM manifests and Swift macro
+# plugins run under sandbox-exec, which cannot nest inside the MacPorts
+# build sandbox.
+set app_build_dir   ${workpath}/xcbuild
+build.args          -project QuickRecorder.xcodeproj \
+                    -scheme QuickRecorder \
+                    -configuration Release \
+                    -destination "platform=macOS" \
+                    -derivedDataPath ${app_build_dir} \
+                    -clonedSourcePackagesDirPath ${workpath}/spm \
+                    -IDEPackageSupportDisableManifestSandbox=YES \
+                    OTHER_SWIFT_FLAGS=-disable-sandbox \
+                    ARCHS=${build_arch} \
+                    ONLY_ACTIVE_ARCH=NO \
+                    CODE_SIGN_IDENTITY=- \
+                    CODE_SIGNING_REQUIRED=NO \
+                    CODE_SIGNING_ALLOWED=NO
+
+destroot {
+    xinstall -d ${destroot}${applications_dir}
+    copy ${app_build_dir}/Build/Products/Release/QuickRecorder.app \
+        ${destroot}${applications_dir}/QuickRecorder.app
+}
+
+# Ad-hoc signing keeps the entitlements (camera, audio input) and gives the
+# bundle a signature macOS accepts; every build is a new identity, so macOS
+# asks again for Screen Recording permission after each upgrade.
+post-destroot {
+    system "codesign --force --deep --sign - --entitlements ${worksrcpath}/QuickRecorder/QuickRecorder.entitlements ${destroot}${applications_dir}/QuickRecorder.app"
+}
+
+notes "
+Open ${applications_dir}/QuickRecorder.app and allow Screen Recording\
+(System Settings > Privacy & Security). The app is ad-hoc signed, so macOS\
+asks again after each upgrade.
+
+The app's built-in updater (Sparkle) is for the upstream DMG; update with\
+MacPorts instead.
+
+Recording can be scripted with AppleScript, for example:
+
+    osascript -e 'tell application \"QuickRecorder\" to record screen numbered 1'
+"
+
+github.livecheck.regex {^v?([0-9.]+)$}
