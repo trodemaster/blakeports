@@ -11,7 +11,7 @@ revision            0
 categories          aqua multimedia
 maintainers         {@trodemaster icloud.com:manuals-unread2u} openmaintainer
 license             AGPL-3
-platforms           {darwin >= 23}
+platforms           {darwin >= 27}
 
 description         lightweight screen recorder built on ScreenCaptureKit
 
@@ -25,9 +25,9 @@ checksums           rmd160  daf7779aad3c6aba47e82bacdfaf6493d27c052c \
                     sha256  8207f9156ad79952c5390511f7f0149eb03f2ace75484db6fe190b2f77e16dc5 \
                     size    3209793
 
-if {${os.platform} ne "darwin" || ${os.major} < 23} {
+if {${os.platform} ne "darwin" || ${os.major} < 27} {
     pre-fetch {
-        ui_error "${name} requires macOS 14 or later."
+        ui_error "${name} requires macOS 27 or later."
         return -code error "incompatible macOS version"
     }
 }
@@ -62,6 +62,12 @@ destroot {
     xinstall -d ${destroot}${applications_dir}
     copy ${app_build_dir}/Build/Products/Release/QuickRecorder.app \
         ${destroot}${applications_dir}/QuickRecorder.app
+
+    # Claude/Codex skill for the AppleScript interface, laid out as a skills
+    # directory so it can be symlinked into ~/.claude/skills.
+    set skill_dir ${prefix}/share/doc/${name}/skills/${name}
+    xinstall -d ${destroot}${skill_dir}
+    xinstall -m 0644 ${filespath}/SKILL.md ${destroot}${skill_dir}/SKILL.md
 }
 
 # Ad-hoc signing keeps the entitlements (camera, audio input) and gives the
@@ -82,6 +88,11 @@ MacPorts instead.
 Recording can be scripted with AppleScript, for example:
 
     osascript -e 'tell application \"QuickRecorder\" to record screen numbered 1'
+
+An agent skill describing this interface is installed in\
+${prefix}/share/doc/${name}/skills/${name}. To use it with Claude Code:
+
+    ln -s ${prefix}/share/doc/${name}/skills/${name} ~/.claude/skills/${name}
 "
 
 github.livecheck.regex {^v?([0-9.]+)$}

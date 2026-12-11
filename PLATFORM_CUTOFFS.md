@@ -24,6 +24,7 @@ grep -rn --include=Portfile -E '^platforms .*>=' . | grep -v _resources
 | [SwiftKHD](sysutils/SwiftKHD/Portfile) | macOS 13 Ventura | `>= 22` | `7400e96` | Upstream requires macOS 13 or later |
 | [ekctl](sysutils/ekctl/Portfile) | macOS 13 Ventura | `>= 22` | this commit | Upstream requires macOS 13 or later |
 | [omlx-app](aqua/omlx-app/Portfile) | macOS 15 Sequoia | `>= 24` | `78b72ad` | Requires macOS 15; a `pre-fetch` check also enforces it |
+| [quickrecorder](aqua/quickrecorder/Portfile) | macOS 27 | `>= 27` | this commit | Only used on macOS 27; a `pre-fetch` check also enforces it |
 
 ## Legacy cutoffs in detail
 

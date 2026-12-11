@@ -1,6 +1,6 @@
 name: Build quickrecorder
 
-# Automatic runs on macOS 15, 26 and 27 (the app targets macOS 14.2+).
+# macOS 27 only: the port is restricted to darwin >= 27.
 
 on:
   push:
@@ -39,8 +39,6 @@ jobs:
             FIRST=false
           }
 
-          add macOS_15
-          add macOS_26
           add macOS_27
 
           MATRIX+=']}'
@@ -128,3 +126,4 @@ jobs:
           /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist"
           /usr/libexec/PlistBuddy -c 'Print :OSAScriptingDefinition' "$APP/Contents/Info.plist"
           test -f "$APP/Contents/Resources/Scriptable.sdef"
+          test -f /opt/local/share/doc/quickrecorder/skills/quickrecorder/SKILL.md
