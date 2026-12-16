@@ -160,6 +160,22 @@ upstream without the user's review.
   (`suppressFirstLoginSetup` broken on 27) and the password reply on
   [#5516](https://github.com/lima-vm/lima/issues/5516).
 
+**Toolchain reporting** (branch `test/toolchain-report`, 2026-12-15): every
+build workflow, `Test port` and `Cache ports` print the port's active
+toolchain (MacPorts' `use_xcode`, DEVELOPER_DIR, `configure.cc`, SDK).
+Verified on all 19 runners: netatalk run 49696797204 (each reported
+compiler matches the one the build's configure found), Test port run
+49696803926, quickrecorder 49696800481 (Xcode), Cache ports 49697714627.
+
+- [ ] Merge `test/toolchain-report` into main (user's call), then delete it.
+- [ ] `updatemacports` prints the compiler base is built with; untested in
+  CI (only runs when base needs a rebuild).
+- [ ] macOS_27: Cache ports run 49697711293 hung in `umount` of the SMB
+  cache share after publishing (cancelled). Left on the VM: the orphaned
+  `cache-ports.sh`, `tee` and `umount`, and the mount
+  `/private/tmp/packages-cache.46074`. Clear them (or reboot the VM) and
+  find out why the unmount hangs on 27.
+
 **Infrastructure reminders:**
 
 - [ ] Back up the packages.jibb.tv signing key,
@@ -185,7 +201,8 @@ upstream without the user's review.
 | `scripts/setmirrors` | Mirror order for MacPorts: `preferred_hosts mirror.fcix.net packages.jibb.tv`, Fastly as the fallback (it has every file the origin has); removes old `archive_sites.conf` overrides that disabled the official archive mirrors. Idempotent, `sudo`, 10.5+ |
 | `scripts/cleanupmacports` | Uninstalls every port except curl and git (MacPorts Cleanup workflow, modern and legacy) |
 | `scripts/syncports` | Syncs the official ports tree when it is more than a day old |
-| `scripts/install-deps` | Installs dependencies for a port (build + runtime or runtime-only) |
+| `scripts/install-deps` | Installs dependencies for a port (build + runtime or runtime-only); on exit prints the toolchain MacPorts builds that port with |
+| `scripts/getsysteminfo [portdir]` | Installed Xcode/CLT, and the active build toolchain MacPorts uses for the port (Xcode or CLT version, DEVELOPER_DIR, `configure.compiler`, SDK); 10.5 to 27. Quote its "Active build toolchain" line in macports-ports PRs, not the installed Xcode |
 | `scripts/syncfromgitports` | Syncs `_resources` and port directories from upstream MacPorts |
 | `scripts/check-updates.sh` | Reports ports with newer upstream releases and others' macports-ports PRs; `--all` adds blakeports-only ports (see the `check-updates` skill) |
 | `scripts/fulltest` | Comprehensive test - recreates runners and triggers all builds |
