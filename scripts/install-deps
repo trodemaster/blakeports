@@ -73,6 +73,21 @@ else
     exit 1
 fi
 
+# Report the toolchain MacPorts builds $PORTNAME with (Xcode or CLT version,
+# DEVELOPER_DIR, configure.compiler and SDK) when this script exits, so every
+# CI build log has it, on every runner, after the dependencies (which may
+# include that compiler) are installed. Quote it in macports-ports PRs.
+report_toolchain() {
+    local rc=$? dir
+    dir=$(port dir "$PORTNAME" </dev/null 2>/dev/null) || dir=""
+    echo ""
+    echo "Build toolchain for $PORTNAME:"
+    bash "$SCRIPT_DIR/getsysteminfo" ${dir:+"$dir"} </dev/null 2>&1 >/dev/null | \
+        sed -n '/^Operating System/,/^  SDK:/p'
+    return $rc
+}
+trap report_toolchain EXIT
+
 echo "Getting dependencies for $PORTNAME..."
 
 # NOTE: all "port sync" calls below must pass -v.

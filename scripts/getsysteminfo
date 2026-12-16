@@ -209,13 +209,26 @@ if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]}" ]; then
     SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)
 fi
 PORT_DIR="${1:-${GETSYSTEMINFO_PORTDIR:-}}"
+PORT_DEFAULTED=""
 if [ -z "$PORT_DIR" ]; then
+    PORT_DEFAULTED=1
     for d in ${SCRIPT_DIR:+"$SCRIPT_DIR"/../devel/libcbor} \
              /opt/local/var/macports/sources/*/macports/release/tarballs/ports/archivers/zlib \
              /opt/local/var/macports/sources/*/ports/archivers/zlib; do
         if [ -f "$d/Portfile" ]; then PORT_DIR="$d"; break; fi
     done
 fi
+
+PORT_NAME=""
+[ -f "${PORT_DIR:-/nonexistent}/Portfile" ] && \
+    PORT_NAME=$(sed -n -e 's/^name[[:space:]]\{1,\}\([^[:space:]]*\).*/\1/p' \
+        -e 's/^github\.setup[[:space:]]\{1,\}[^[:space:]]\{1,\}[[:space:]]\{1,\}\([^[:space:]]*\).*/\1/p' \
+        "$PORT_DIR/Portfile" | head -1)
+[ -n "$PORT_NAME" ] || { [ -f "${PORT_DIR:-/nonexistent}/Portfile" ] && PORT_NAME=$(basename "$PORT_DIR"); }
+# No port given: the answer holds for ordinary ports, not for one that sets
+# build.type xcode or its own compiler, so say which port it was asked for
+PORT_LABEL="${PORT_NAME:+ for $PORT_NAME}"
+[ -n "$PORT_DEFAULTED" ] && [ -n "$PORT_NAME" ] && PORT_LABEL=" (no port given; as for $PORT_NAME)"
 
 PORT_TCLSH=$(command -v port-tclsh 2>/dev/null || true)
 [ -x "$PORT_TCLSH" ] || PORT_TCLSH=/opt/local/bin/port-tclsh
@@ -232,6 +245,9 @@ puts "MP_USE_XCODE=[$ws eval {tbool use_xcode}]"
 puts "MP_DEVELOPER_DIR=[$ws eval {portconfigure::configure_get_developer_dir}]"
 puts "MP_XCODEVERSION=[$ws eval {set xcodeversion}]"
 puts "MP_CLTVERSION=[$ws eval {set xcodecltversion}]"
+foreach {k v} {COMPILER configure.compiler CC configure.cc SDK_VERSION configure.sdk_version SDKROOT configure.sdkroot} {
+    if {![catch {$ws eval [list option $v]} r]} { puts "MP_$k=$r" }
+}
 mportclose $mport
 TCL
         MP_OUT=$("$PORT_TCLSH" "$MP_TCL" "$PORT_DIR" 2>/dev/null | grep '^MP_')
@@ -272,15 +288,44 @@ if [ "$BUILD_TOOLCHAIN_SOURCE" = "none" ]; then
     BUILD_TOOLCHAIN_SOURCE="derived (MacPorts not available)"
 fi
 
-# What that toolchain actually provides
-if [ "$BUILD_DEVELOPER_DIR" != "Unknown" ]; then
+# What MacPorts compiles with: configure.cc for this port (on older systems
+# often a MacPorts clang or gcc, not the toolchain's), run with MacPorts'
+# DEVELOPER_DIR (/usr/bin/clang would follow xcode-select instead), and
+# configure.sdkroot (empty below 10.15 when /usr/include exists: the build
+# uses the system headers in /)
+if [ "$BUILD_TOOLCHAIN_SOURCE" = "MacPorts" ]; then
+    MP_COMPILER=$(echo "$MP_OUT" | sed -n 's/^MP_COMPILER=//p')
+    MP_CC=$(echo "$MP_OUT" | sed -n 's/^MP_CC=//p')
+    MP_SDK_VERSION=$(echo "$MP_OUT" | sed -n 's/^MP_SDK_VERSION=//p')
+    MP_SDKROOT=$(echo "$MP_OUT" | sed -n 's/^MP_SDKROOT=//p')
+    if [ -n "$MP_CC" ]; then
+        if [ -x "$MP_CC" ] || command -v "$MP_CC" >/dev/null 2>&1; then
+            out=$(DEVELOPER_DIR="$BUILD_DEVELOPER_DIR" "$MP_CC" --version 2>/dev/null | head -1)
+            BUILD_COMPILER="${MP_COMPILER:-$MP_CC}: ${out:-$MP_CC (no version output)}"
+        else
+            BUILD_COMPILER="${MP_COMPILER:-$MP_CC}: $MP_CC (not installed yet)"
+        fi
+    fi
+    if [ -n "$MP_SDKROOT" ]; then
+        # MacOSX27.sdk is a link to MacOSX27.3.sdk: read the SDK's own version
+        v=$(defaults read "$MP_SDKROOT/SDKSettings" Version 2>/dev/null)
+        [ -n "$v" ] || v=$(basename "$MP_SDKROOT" | sed -n 's/^MacOSX\(.*\)\.sdk$/\1/p')
+        BUILD_SDK="${v:-$MP_SDK_VERSION} ($MP_SDKROOT)"
+    elif [ -n "$MP_SDK_VERSION" ]; then
+        BUILD_SDK="none: system headers in / (macOS $MP_SDK_VERSION)"
+    fi
+fi
+
+# Without MacPorts: what that toolchain provides by default
+if [ "$BUILD_DEVELOPER_DIR" != "Unknown" ] && [ "$BUILD_COMPILER" = "Unknown" ]; then
     # Compiler: clang from xcrun, else the toolchain's own gcc (Xcode 3.x has no clang)
     out=$(DEVELOPER_DIR="$BUILD_DEVELOPER_DIR" xcrun clang --version 2>/dev/null | head -1)
     if ! echo "$out" | grep -qiE 'clang|LLVM'; then
         out=$("$BUILD_DEVELOPER_DIR/usr/bin/gcc" --version 2>/dev/null | head -1)
     fi
     [ -n "$out" ] && BUILD_COMPILER="$out"
-
+fi
+if [ "$BUILD_DEVELOPER_DIR" != "Unknown" ] && [ "$BUILD_SDK" = "Unknown" ]; then
     # SDK: xcrun reports it from 10.8 on; before that, the newest SDK installed
     out=$(DEVELOPER_DIR="$BUILD_DEVELOPER_DIR" xcrun --show-sdk-version 2>/dev/null | head -1)
     if [[ "$out" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
@@ -324,10 +369,10 @@ Architecture: ${ARCH}
 Installed Xcode: ${XCODE_VERSION}
 Installed Command Line Tools: ${CLT_VERSION}
 Xcode Select Path: ${XCODE_SELECT_PATH}
-Active build toolchain: ${BUILD_TOOLCHAIN} (source: ${BUILD_TOOLCHAIN_SOURCE})
+Active build toolchain${PORT_LABEL}: ${BUILD_TOOLCHAIN} (source: ${BUILD_TOOLCHAIN_SOURCE})
   DEVELOPER_DIR: ${BUILD_DEVELOPER_DIR}
-  default compiler: ${BUILD_COMPILER}
-  default SDK: ${BUILD_SDK}
+  compiler: ${BUILD_COMPILER}
+  SDK: ${BUILD_SDK}
 ===========================
 
 EOF

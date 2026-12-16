@@ -261,6 +261,12 @@ jobs:
       #
       # MODERN PLATFORM STEPS
       #
+      - name: Checkout repository
+        if: matrix.type == 'modern'
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.branch || github.ref }}
+
       - name: Gather system information
         if: matrix.type == 'modern'
         id: system-info
@@ -271,7 +277,7 @@ jobs:
           echo "Building from branch: ${{ inputs.branch || github.ref_name }}"
           
           # Use centralized system info script
-          eval $(./scripts/getsysteminfo)
+          eval $(./scripts/getsysteminfo sysutils/swtpm)
           
           # Export variables for GitHub Actions
           echo "macos_version=${MACOS_VERSION}" >> $GITHUB_OUTPUT
@@ -281,20 +287,20 @@ jobs:
           echo "arch=${ARCH}" >> $GITHUB_OUTPUT
           echo "xcode_version=${XCODE_VERSION}" >> $GITHUB_OUTPUT
           echo "clt_version=${CLT_VERSION}" >> $GITHUB_OUTPUT
+          echo "build_toolchain=${BUILD_TOOLCHAIN}" >> $GITHUB_OUTPUT
           
           echo ""
           echo "System Information:"
           sw_vers || echo "⚠️  Could not determine macOS version"
           echo ""
-          echo "Xcode Version: ${XCODE_VERSION}"
-          echo "Command Line Tools: ${CLT_VERSION}"
+          echo "Installed Xcode: ${XCODE_VERSION}"
+          echo "Installed Command Line Tools: ${CLT_VERSION}"
+          echo "Active build toolchain for swtpm: ${BUILD_TOOLCHAIN}"
+          echo "  DEVELOPER_DIR: ${BUILD_DEVELOPER_DIR}"
+          echo "  compiler: ${BUILD_COMPILER}"
+          echo "  SDK: ${BUILD_SDK}"
+          echo "- **${{ matrix.platform }}**: ${MACOS_PRODUCT_NAME} ${MACOS_VERSION} (${MACOS_BUILD}) ${ARCH}; swtpm builds with ${BUILD_TOOLCHAIN}, SDK ${BUILD_SDK}, ${BUILD_COMPILER}" >> "$GITHUB_STEP_SUMMARY"
           echo "Architecture: ${ARCH}"
-
-      - name: Checkout repository
-        if: matrix.type == 'modern'
-        uses: actions/checkout@v6
-        with:
-          ref: ${{ inputs.branch || github.ref }}
 
       - name: Setup MacPorts and BlakePorts Environment
         if: matrix.type == 'modern'
@@ -399,57 +405,15 @@ jobs:
         id: legacy-system-info
         continue-on-error: true
         run: |
-          ssh -F ~/.ssh/config ${{ matrix.platform }} bash <<'EOF'
-            set +e
-            if [ -f ~/.profile ]; then
-              source ~/.profile
-            fi
-            echo "=================================================="
-            echo "  Building swtpm on Mac OS X ${{ matrix.os_version }} (${{ matrix.vm_name }})"
-            echo "=================================================="
-            
-            # Use centralized system info script if available
-            if [ -f /Users/blake/code/blakeports/scripts/getsysteminfo ]; then
-              cd /Users/blake/code/blakeports
-              eval $(./scripts/getsysteminfo)
-              echo ""
-              echo "System Information:"
-              sw_vers || echo "⚠️  Could not determine macOS version"
-              echo ""
-              echo "Architecture: ${ARCH}"
-              echo "Xcode Version: ${XCODE_VERSION}"
-              echo "Command Line Tools: ${CLT_VERSION}"
-            else
-              # Fallback to basic detection if script not available
-              sw_vers || echo "⚠️  Could not determine macOS version"
-              echo ""
-              echo "Architecture: $(uname -m 2>/dev/null || echo 'Unknown')"
-              echo ""
-              
-              if command -v xcodebuild &> /dev/null; then
-                echo "Xcode Version:"
-                if xcodebuild -version 2>&1 | head -1; then
-                  : # Success
-                else
-                  echo "⚠️  xcodebuild requires Xcode (only Command Line Tools available)"
-                fi
-              else
-                echo "Xcode: Not installed"
-              fi
-              
-              if [ -f /Library/Developer/CommandLineTools/version.txt ]; then
-                echo "Command Line Tools:"
-                cat /Library/Developer/CommandLineTools/version.txt 2>/dev/null || echo "⚠️  Could not read version"
-              elif [ -d /Applications/Xcode.app ]; then
-                echo "Command Line Tools: Bundled with Xcode"
-              else
-                echo "Command Line Tools: Not found"
-              fi
-            fi
-            
-            echo ""
-            uname -a || echo "⚠️  Could not get system information"
-          EOF
+          echo "=================================================="
+          echo "  Building swtpm on Mac OS X ${{ matrix.os_version }} (${{ matrix.vm_name }})"
+          echo "=================================================="
+          # getsysteminfo from this checkout, run on the VM (it has no copy of
+          # the repo yet). The port is not on the VM yet either, so this is the
+          # toolchain MacPorts picks for an ordinary port; install-deps reports
+          # the one for swtpm itself.
+          ssh -F ~/.ssh/config ${{ matrix.platform }} 'S=$(cat) && bash -c "$S" getsysteminfo </dev/null' < scripts/getsysteminfo 2>&1 >/dev/null
+          ssh -F ~/.ssh/config ${{ matrix.platform }} 'uname -a'
 
       - name: Download repository tarball
         if: matrix.type == 'legacy'

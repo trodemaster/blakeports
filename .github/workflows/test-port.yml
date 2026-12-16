@@ -143,11 +143,11 @@ jobs:
           cd "$TREE"
           . ./setupenv.bash
           EOF
+          # installed Xcode/CLT and the toolchain MacPorts builds $PORT with
+          # (the tree already holds the Portfile under test)
           cat > "$RUNNER_TEMP/steps/sysinfo.sh" <<'EOF'
-          sw_vers
-          echo "Architecture: $(uname -m)"
-          xcodebuild -version 2>/dev/null | head -2 || echo "Xcode: none"
-          pkgutil --pkg-info=com.apple.pkg.CLTools_Executables 2>/dev/null | grep version || true
+          d=$(ls -d ./*/"$PORT" 2>/dev/null | head -1)
+          bash ./scripts/getsysteminfo ${d:+"$d"} </dev/null 2>&1 >/dev/null
           port version
           EOF
           cat > "$RUNNER_TEMP/steps/compiler.sh" <<'EOF'
@@ -180,7 +180,7 @@ jobs:
           if [ "$MODERN" = true ]; then
             TREE=$PWD bash -c ". $RUNNER_TEMP/steps/env.sh; . $RUNNER_TEMP/steps/sysinfo.sh"
           else
-            { cat "$RUNNER_TEMP/steps/env.sh" "$RUNNER_TEMP/steps/sysinfo.sh"; } | ssh legacyvm 'TREE=~/code/blakeports bash -s'
+            { cat "$RUNNER_TEMP/steps/env.sh" "$RUNNER_TEMP/steps/sysinfo.sh"; } | ssh legacyvm "TREE=~/code/blakeports PORT=$PORT bash -s"
           fi
 
       - name: Prepare MacPorts (legacy)

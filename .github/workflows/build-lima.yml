@@ -121,6 +121,11 @@ jobs:
       fail-fast: false
 
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.branch || github.ref }}
+
       - name: Gather system information
         id: system-info
         continue-on-error: true
@@ -129,7 +134,7 @@ jobs:
           echo "Building port: lima"
           echo "Building from branch: ${{ inputs.branch || github.ref_name }}"
 
-          eval $(./scripts/getsysteminfo)
+          eval $(./scripts/getsysteminfo sysutils/lima)
 
           echo "macos_version=${MACOS_VERSION}" >> $GITHUB_OUTPUT
           echo "macos_major=${MACOS_MAJOR}" >> $GITHUB_OUTPUT
@@ -138,19 +143,20 @@ jobs:
           echo "arch=${ARCH}" >> $GITHUB_OUTPUT
           echo "xcode_version=${XCODE_VERSION}" >> $GITHUB_OUTPUT
           echo "clt_version=${CLT_VERSION}" >> $GITHUB_OUTPUT
+          echo "build_toolchain=${BUILD_TOOLCHAIN}" >> $GITHUB_OUTPUT
 
           echo ""
           echo "System Information:"
           sw_vers || echo "Could not determine macOS version"
           echo ""
-          echo "Xcode Version: ${XCODE_VERSION}"
-          echo "Command Line Tools: ${CLT_VERSION}"
+          echo "Installed Xcode: ${XCODE_VERSION}"
+          echo "Installed Command Line Tools: ${CLT_VERSION}"
+          echo "Active build toolchain for lima: ${BUILD_TOOLCHAIN}"
+          echo "  DEVELOPER_DIR: ${BUILD_DEVELOPER_DIR}"
+          echo "  compiler: ${BUILD_COMPILER}"
+          echo "  SDK: ${BUILD_SDK}"
+          echo "- **${{ matrix.platform }}**: ${MACOS_PRODUCT_NAME} ${MACOS_VERSION} (${MACOS_BUILD}) ${ARCH}; lima builds with ${BUILD_TOOLCHAIN}, SDK ${BUILD_SDK}, ${BUILD_COMPILER}" >> "$GITHUB_STEP_SUMMARY"
           echo "Architecture: ${ARCH}"
-
-      - name: Checkout repository
-        uses: actions/checkout@v6
-        with:
-          ref: ${{ inputs.branch || github.ref }}
 
       - name: Setup MacPorts and BlakePorts Environment
         run: ./scripts/installmacports
