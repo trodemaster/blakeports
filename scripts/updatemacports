@@ -443,6 +443,12 @@ cd "$EXTRACTED_DIR"
 
 info "Extracted to: $(pwd)"
 
+# MacPorts base is built with a plain ./configure, so it uses the cc on PATH,
+# which follows xcode-select (not the toolchain MacPorts picks for ports).
+BASE_CC=$(command -v cc 2>/dev/null || echo "none")
+BASE_DEVDIR=$(xcode-select -print-path 2>/dev/null || echo "unknown")
+info "MacPorts base builds with: $BASE_CC ($( { cc --version 2>/dev/null || echo unknown; } | head -1)), developer dir $BASE_DEVDIR"
+
 # Step 4: Configure and build MacPorts
 # For fresh installs, do two-stage build:
 #   Stage 1: Build without --with-curlprefix (uses system tools)

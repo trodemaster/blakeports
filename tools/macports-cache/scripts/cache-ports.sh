@@ -207,6 +207,15 @@ for spec in $SPECS; do
         rc=$?
     done
     reactivate
+    # The toolchain MacPorts built this port with (variants left aside); its
+    # dependencies may each pick their own compiler.
+    if [ -f "$PORTS_TREE/scripts/getsysteminfo" ]; then
+        pname=${spec%% *}
+        pdir=$(port dir "$pname" </dev/null 2>/dev/null) || pdir=""
+        echo "Build toolchain for $pname:"
+        bash "$PORTS_TREE/scripts/getsysteminfo" ${pdir:+"$pdir"} </dev/null 2>&1 >/dev/null | \
+            sed -n '/^Operating System/,/^  SDK:/p'
+    fi
     if [ $rc -eq 0 ]; then
         status="built"
     else
