@@ -48,9 +48,19 @@ else
 fi
 
 # Get xcode-select path
+# (-print-path works everywhere; -p only exists from 10.9 on and prints usage text before)
 if command -v xcode-select &> /dev/null; then
-    XCODE_SELECT_PATH=$(xcode-select -p 2>/dev/null || echo "Unknown")
+    for opt in -print-path -p; do
+        out=$(xcode-select $opt 2>/dev/null | head -1)
+        if [[ "$out" == /* ]] && [ -d "$out" ]; then
+            XCODE_SELECT_PATH="$out"
+            break
+        fi
+    done
 fi
+
+# MacPorts' os.major is the Darwin major (macOS 11 = 20), not the macOS major
+DARWIN_MAJOR=$(uname -r 2>/dev/null | cut -d. -f1)
 
 # Detect Xcode version
 # Note: xcodebuild -version requires full Xcode, not just CLT
@@ -58,14 +68,27 @@ if command -v xcodebuild &> /dev/null; then
     # Try to get Xcode version
     if XCODE_OUTPUT=$(xcodebuild -version 2>&1); then
         # Success - extract version number
-        XCODE_VERSION=$(echo "$XCODE_OUTPUT" | head -1 | awk '{print $2}' 2>/dev/null || echo "N/A")
+        # (match the "Xcode X.Y" line: xcodebuild can print warnings first)
+        XCODE_VERSION=$(echo "$XCODE_OUTPUT" | grep -m1 '^Xcode ' | awk '{print $2}' 2>/dev/null)
+        [ -n "$XCODE_VERSION" ] || XCODE_VERSION="N/A (error)"
         # Also get build number if available
         XCODE_BUILD=$(echo "$XCODE_OUTPUT" | grep -i "build version" | awk '{print $3}' 2>/dev/null || echo "")
     else
         # xcodebuild exists but failed - likely only CLT installed
         if echo "$XCODE_OUTPUT" | grep -qi "requires Xcode"; then
-            XCODE_VERSION="N/A (CLT only)"
-            echo "⚠️  xcodebuild requires Xcode (only Command Line Tools available)" >&2
+            # xcode-select points at the CLT. Xcode.app may still be installed
+            # (the Lima runners keep it for ports that need it) but builds do not
+            # use it, so say so instead of reporting no Xcode at all.
+            XCODE_APP_VERSION=""
+            if command -v defaults &> /dev/null && [ -f /Applications/Xcode.app/Contents/version.plist ]; then
+                XCODE_APP_VERSION=$(defaults read /Applications/Xcode.app/Contents/version.plist CFBundleShortVersionString 2>/dev/null || echo "")
+            fi
+            if [ -n "$XCODE_APP_VERSION" ]; then
+                XCODE_VERSION="${XCODE_APP_VERSION} (installed, not selected)"
+            else
+                XCODE_VERSION="N/A (CLT only)"
+            fi
+            echo "⚠️  xcodebuild requires Xcode (only Command Line Tools selected)" >&2
         else
             XCODE_VERSION="N/A (error)"
             echo "⚠️  Could not determine Xcode version" >&2
@@ -100,7 +123,7 @@ if [[ "$CLT_DETECTED" == "false" ]] && command -v pkgutil &> /dev/null; then
     
     # Try alternative package identifiers for older systems
     if [[ "$CLT_DETECTED" == "false" ]]; then
-        for pkg_id in com.apple.pkg.DeveloperToolsCLI com.apple.pkg.Xcode; do
+        for pkg_id in com.apple.pkg.CLTools_Base com.apple.pkg.DeveloperToolsCLI com.apple.pkg.DeveloperToolsCLILeo; do
             if pkgutil --pkg-info="$pkg_id" &> /dev/null; then
                 CLT_VERSION=$(pkgutil --pkg-info="$pkg_id" 2>/dev/null | \
                              grep "^version:" | awk '{print $2}' | head -1 || echo "N/A")
@@ -153,6 +176,122 @@ if [[ "$CLT_DETECTED" == "false" ]]; then
     CLT_VERSION="N/A"
 fi
 
+# ── Active build toolchain ────────────────────────────────────────────────────
+# The installed versions above are not necessarily the ones a build uses:
+# MacPorts sets DEVELOPER_DIR itself (portconfigure::configure_get_developer_dir)
+# to the Command Line Tools unless the port's use_xcode is true, whatever
+# xcode-select points at. So ask MacPorts for it. This is what a macports-ports
+# PR should quote. Pass a port directory as $1 (or set GETSYSTEMINFO_PORTDIR)
+# to ask for that port (a port with build.type xcode uses Xcode); the default
+# is any port in this repo, else one from MacPorts' own ports tree.
+BUILD_TOOLCHAIN_KIND="Unknown"
+BUILD_TOOLCHAIN_VERSION="Unknown"
+BUILD_DEVELOPER_DIR="Unknown"
+BUILD_TOOLCHAIN_SOURCE="none"
+BUILD_COMPILER="Unknown"
+BUILD_SDK="Unknown"
+
+# Newest MacOSX*.sdk below the given developer dir (for releases whose xcrun
+# cannot report the SDK version: before 10.8)
+newest_sdk() {
+    local dir="$1" sdkdir v
+    for sdkdir in "$dir/SDKs" "$dir/Platforms/MacOSX.platform/Developer/SDKs"; do
+        [ -d "$sdkdir" ] || continue
+        v=$(ls "$sdkdir" 2>/dev/null | grep -E '^MacOSX[0-9]+(\.[0-9]+)?u?\.sdk$' | \
+            sed -e 's/^MacOSX//' -e 's/\.sdk$//' | sort -t. -k1,1n -k2,2n | tail -1)
+        if [ -n "$v" ]; then echo "$v"; return 0; fi
+    done
+    return 1
+}
+
+SCRIPT_DIR=""
+if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]}" ]; then
+    SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)
+fi
+PORT_DIR="${1:-${GETSYSTEMINFO_PORTDIR:-}}"
+if [ -z "$PORT_DIR" ]; then
+    for d in ${SCRIPT_DIR:+"$SCRIPT_DIR"/../devel/libcbor} \
+             /opt/local/var/macports/sources/*/macports/release/tarballs/ports/archivers/zlib \
+             /opt/local/var/macports/sources/*/ports/archivers/zlib; do
+        if [ -f "$d/Portfile" ]; then PORT_DIR="$d"; break; fi
+    done
+fi
+
+PORT_TCLSH=$(command -v port-tclsh 2>/dev/null || true)
+[ -x "$PORT_TCLSH" ] || PORT_TCLSH=/opt/local/bin/port-tclsh
+MP_OUT=""
+if [ -x "$PORT_TCLSH" ] && [ -f "${PORT_DIR:-/nonexistent}/Portfile" ]; then
+    MP_TCL=$(mktemp "${TMPDIR:-/tmp}/getsysteminfo.XXXXXX" 2>/dev/null)
+    if [ -n "$MP_TCL" ]; then
+        cat > "$MP_TCL" <<'TCL'
+package require macports
+mportinit
+set mport [mportopen file://[file normalize [lindex $argv 0]] {} {}]
+set ws [ditem_key $mport workername]
+puts "MP_USE_XCODE=[$ws eval {tbool use_xcode}]"
+puts "MP_DEVELOPER_DIR=[$ws eval {portconfigure::configure_get_developer_dir}]"
+puts "MP_XCODEVERSION=[$ws eval {set xcodeversion}]"
+puts "MP_CLTVERSION=[$ws eval {set xcodecltversion}]"
+mportclose $mport
+TCL
+        MP_OUT=$("$PORT_TCLSH" "$MP_TCL" "$PORT_DIR" 2>/dev/null | grep '^MP_')
+        rm -f "$MP_TCL"
+    fi
+fi
+if [ -n "$MP_OUT" ]; then
+    MP_USE_XCODE=$(echo "$MP_OUT" | sed -n 's/^MP_USE_XCODE=//p')
+    BUILD_DEVELOPER_DIR=$(echo "$MP_OUT" | sed -n 's/^MP_DEVELOPER_DIR=//p')
+    if [ "$MP_USE_XCODE" = "1" ]; then
+        BUILD_TOOLCHAIN_KIND="Xcode"
+        BUILD_TOOLCHAIN_VERSION=$(echo "$MP_OUT" | sed -n 's/^MP_XCODEVERSION=//p')
+    elif [ "$MP_USE_XCODE" = "0" ]; then
+        BUILD_TOOLCHAIN_KIND="Command Line Tools"
+        BUILD_TOOLCHAIN_VERSION=$(echo "$MP_OUT" | sed -n 's/^MP_CLTVERSION=//p')
+    fi
+    if [ -n "$BUILD_TOOLCHAIN_VERSION" ] && [ -n "$BUILD_DEVELOPER_DIR" ] && [ "$BUILD_TOOLCHAIN_KIND" != "Unknown" ]; then
+        BUILD_TOOLCHAIN_SOURCE="MacPorts"
+    fi
+fi
+
+# Without MacPorts: same default as port1.0's use_xcode (portmain.tcl):
+# the CLT are used when this release puts them in /Library/Developer/CommandLineTools
+# (libxcselect exists, or Darwin 20+ where it lives in the dyld cache) and they
+# are installed
+if [ "$BUILD_TOOLCHAIN_SOURCE" = "none" ]; then
+    if [[ "$DARWIN_MAJOR" =~ ^[0-9]+$ ]] && \
+       { [ -e /usr/lib/libxcselect.dylib ] || [ "$DARWIN_MAJOR" -ge 20 ]; } && \
+       [ -x /Library/Developer/CommandLineTools/usr/bin/make ]; then
+        BUILD_TOOLCHAIN_KIND="Command Line Tools"
+        BUILD_TOOLCHAIN_VERSION="$CLT_VERSION"
+        BUILD_DEVELOPER_DIR="/Library/Developer/CommandLineTools"
+    else
+        BUILD_TOOLCHAIN_KIND="Xcode"
+        BUILD_TOOLCHAIN_VERSION="${XCODE_APP_VERSION:-$XCODE_VERSION}"
+        BUILD_DEVELOPER_DIR="$XCODE_SELECT_PATH"
+    fi
+    BUILD_TOOLCHAIN_SOURCE="derived (MacPorts not available)"
+fi
+
+# What that toolchain actually provides
+if [ "$BUILD_DEVELOPER_DIR" != "Unknown" ]; then
+    # Compiler: clang from xcrun, else the toolchain's own gcc (Xcode 3.x has no clang)
+    out=$(DEVELOPER_DIR="$BUILD_DEVELOPER_DIR" xcrun clang --version 2>/dev/null | head -1)
+    if ! echo "$out" | grep -qiE 'clang|LLVM'; then
+        out=$("$BUILD_DEVELOPER_DIR/usr/bin/gcc" --version 2>/dev/null | head -1)
+    fi
+    [ -n "$out" ] && BUILD_COMPILER="$out"
+
+    # SDK: xcrun reports it from 10.8 on; before that, the newest SDK installed
+    out=$(DEVELOPER_DIR="$BUILD_DEVELOPER_DIR" xcrun --show-sdk-version 2>/dev/null | head -1)
+    if [[ "$out" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
+        BUILD_SDK="$out"
+    else
+        out=$(newest_sdk "$BUILD_DEVELOPER_DIR")
+        [ -n "$out" ] && BUILD_SDK="$out (newest SDK installed)"
+    fi
+fi
+BUILD_TOOLCHAIN="${BUILD_TOOLCHAIN_KIND} ${BUILD_TOOLCHAIN_VERSION}"
+
 # Output variables in a format that can be sourced or used in CI/CD
 # Format: export VAR="value"
 cat <<EOF
@@ -166,6 +305,13 @@ export ARCH="${ARCH}"
 export XCODE_VERSION="${XCODE_VERSION}"
 export CLT_VERSION="${CLT_VERSION}"
 export XCODE_SELECT_PATH="${XCODE_SELECT_PATH}"
+export BUILD_TOOLCHAIN="${BUILD_TOOLCHAIN}"
+export BUILD_TOOLCHAIN_KIND="${BUILD_TOOLCHAIN_KIND}"
+export BUILD_TOOLCHAIN_VERSION="${BUILD_TOOLCHAIN_VERSION}"
+export BUILD_DEVELOPER_DIR="${BUILD_DEVELOPER_DIR}"
+export BUILD_TOOLCHAIN_SOURCE="${BUILD_TOOLCHAIN_SOURCE}"
+export BUILD_COMPILER="${BUILD_COMPILER}"
+export BUILD_SDK="${BUILD_SDK}"
 EOF
 
 # Also output human-readable summary to stderr (so it doesn't interfere with sourcing)
@@ -175,9 +321,13 @@ System Information Summary:
 ===========================
 Operating System: ${MACOS_PRODUCT_NAME} ${MACOS_VERSION} (Build ${MACOS_BUILD})
 Architecture: ${ARCH}
-Xcode Version: ${XCODE_VERSION}
-Command Line Tools: ${CLT_VERSION}
+Installed Xcode: ${XCODE_VERSION}
+Installed Command Line Tools: ${CLT_VERSION}
 Xcode Select Path: ${XCODE_SELECT_PATH}
+Active build toolchain: ${BUILD_TOOLCHAIN} (source: ${BUILD_TOOLCHAIN_SOURCE})
+  DEVELOPER_DIR: ${BUILD_DEVELOPER_DIR}
+  default compiler: ${BUILD_COMPILER}
+  default SDK: ${BUILD_SDK}
 ===========================
 
 EOF
