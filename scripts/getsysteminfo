@@ -301,10 +301,18 @@ if [ "$BUILD_TOOLCHAIN_SOURCE" = "MacPorts" ]; then
     if [ -n "$MP_CC" ]; then
         if [ -x "$MP_CC" ] || command -v "$MP_CC" >/dev/null 2>&1; then
             out=$(DEVELOPER_DIR="$BUILD_DEVELOPER_DIR" "$MP_CC" --version 2>/dev/null | head -1)
-            BUILD_COMPILER="${MP_COMPILER:-$MP_CC}: ${out:-$MP_CC (no version output)}"
+            BUILD_COMPILER="${out:-no version output} ($MP_CC)"
         else
-            BUILD_COMPILER="${MP_COMPILER:-$MP_CC}: $MP_CC (not installed yet)"
+            BUILD_COMPILER="not installed yet ($MP_CC)"
         fi
+        # A Portfile can set configure.cc itself (icu: clang-11-bootstrap)
+        # and leave configure.compiler at the default: name it only then
+        # when it is not what configure.cc points at
+        case "$MP_COMPILER" in
+            ""|clang|gcc|gcc-4.*|llvm-gcc-4.2|apple-gcc-*) ;;
+            macports-clang-*) case "$MP_CC" in *clang-mp-${MP_COMPILER#macports-clang-}) ;; *) BUILD_COMPILER="$BUILD_COMPILER, overriding configure.compiler $MP_COMPILER";; esac ;;
+            macports-gcc-*) case "$MP_CC" in *gcc-mp-${MP_COMPILER#macports-gcc-}) ;; *) BUILD_COMPILER="$BUILD_COMPILER, overriding configure.compiler $MP_COMPILER";; esac ;;
+        esac
     fi
     if [ -n "$MP_SDKROOT" ]; then
         # MacOSX27.sdk is a link to MacOSX27.3.sdk: read the SDK's own version
