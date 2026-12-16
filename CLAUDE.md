@@ -160,7 +160,7 @@ upstream without the user's review.
   (`suppressFirstLoginSetup` broken on 27) and the password reply on
   [#5516](https://github.com/lima-vm/lima/issues/5516).
 
-**Toolchain reporting** (branch `test/toolchain-report`, 2026-12-15): every
+**Toolchain reporting** (on main 2026-12-16): every
 build workflow, `Test port` and `Cache ports` print the port's active
 toolchain (MacPorts' `use_xcode`, DEVELOPER_DIR, `configure.cc` path and
 version, SDK). Verified: all 21 build workflows on every runner each
@@ -168,9 +168,9 @@ supports (214 jobs, 2026-12-16; each has the report, and where the build
 log names its compiler it matches), Test port for netatalk and icu on all
 19 runners (agrees with `portcompiler.tcl`), Cache ports on 10.15 and 27.
 
-- [ ] Merge `test/toolchain-report` into main (user's call), then delete it.
-- [ ] `updatemacports` prints the base compiler on every run; untested in
-  CI (an unforced run still trims leaf ports on 10.5–10.11, so ask first).
+- [ ] `updatemacports` prints the base compiler on every run; not yet seen
+  in CI (the user chose not to run it just for this: an unforced run still
+  trims leaf ports on 10.5–10.11). Check it in the next real run.
 - [ ] macOS_27: Cache ports run 49697711293 hung in `umount` of the SMB
   cache share after publishing (cancelled). Left on the VM: the orphaned
   `cache-ports.sh`, `tee` and `umount`, and the mount
