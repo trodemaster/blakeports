@@ -161,12 +161,17 @@ upstream without the user's review.
   [#5516](https://github.com/lima-vm/lima/issues/5516).
 
 **Toolchain reporting** (on main 2026-12-16): every
-build workflow, `Test port` and `Cache ports` print the port's active
-toolchain (MacPorts' `use_xcode`, DEVELOPER_DIR, `configure.cc` path and
-version, SDK). Verified: all 21 build workflows on every runner each
-supports (214 jobs, 2026-12-16; each has the report, and where the build
-log names its compiler it matches), Test port for netatalk and icu on all
-19 runners (agrees with `portcompiler.tcl`), Cache ports on 10.15 and 27.
+build workflow, `Test port`, `Check dependents` and `Cache ports` print the
+port's active toolchain (MacPorts' `use_xcode`, DEVELOPER_DIR,
+`configure.cc` path and version, SDK, MacPorts version). The workflows all
+use one composite action, `.github/actions/toolchain-report` (wraps
+`scripts/getsysteminfo`; `host:` runs it on a legacy VM over ssh, after the
+repo is on the VM); `install-deps` and `cache-ports.sh` print it again per
+port. Verified on branch `test/toolchain-action`, 2026-12-16: all 21 build
+workflows on every runner each supports, Test port on all 19 runners and
+Check dependents on 15/26/27, 235 jobs; every one has the action's report
+for its port, and it matches install-deps' report in every job. (Check
+dependents itself failed there: give `base_ref=origin/main`, not `main`.)
 
 - [ ] `updatemacports` prints the base compiler on every run; not yet seen
   in CI (the user chose not to run it just for this: an unforced run still
@@ -181,7 +186,9 @@ log names its compiler it matches), Test port for netatalk and icu on all
   (killed after 30 min; its root `port` held the registry lock and blocked
   the runner); ekctl's `swift test` has 5 failures on 15/26/27; previous on
   all legacy runners (SDL3 is known_fail); icu on 10.10 (clang-11-bootstrap
-  "cannot create executables"); qemu-cat7 on 12 (bench tests fail to
+  "cannot create executables"); qemu-mac99-smp on 13 (its coexistence test
+  expects stock qemu with the ppc target; the runner's qemu has none);
+  qemu-cat7 on 12 and 13 (bench tests fail to
   link); lima-devl golangci-lint step on 13/14 (version not found in
   `hack/tools/go.mod`).
 
