@@ -360,6 +360,11 @@ info "  Version check: Current='$CURRENT_VERSION', Target='$MACPORTS_VERSION'"
 info "  Version matches: $VERSION_MATCHES"
 info "  Curl configuration OK: $CURL_OK"
 info "  Force rebuild: $FORCE_REBUILD"
+# MacPorts base is built with a plain ./configure, so it uses the cc on PATH,
+# which follows xcode-select (not the toolchain MacPorts picks for ports).
+BASE_CC=$(command -v cc 2>/dev/null || echo "none")
+BASE_DEVDIR=$(xcode-select -print-path 2>/dev/null || echo "unknown")
+info "  Base compiler (used on a rebuild): $BASE_CC ($( { cc --version 2>/dev/null || echo unknown; } | head -1)), developer dir $BASE_DEVDIR"
 info "----------------------------------------"
 
 # Decide if rebuild needed
@@ -442,12 +447,6 @@ EXTRACTED_DIR=$(ls -d MacPorts-* | head -1)
 cd "$EXTRACTED_DIR"
 
 info "Extracted to: $(pwd)"
-
-# MacPorts base is built with a plain ./configure, so it uses the cc on PATH,
-# which follows xcode-select (not the toolchain MacPorts picks for ports).
-BASE_CC=$(command -v cc 2>/dev/null || echo "none")
-BASE_DEVDIR=$(xcode-select -print-path 2>/dev/null || echo "unknown")
-info "MacPorts base builds with: $BASE_CC ($( { cc --version 2>/dev/null || echo unknown; } | head -1)), developer dir $BASE_DEVDIR"
 
 # Step 4: Configure and build MacPorts
 # For fresh installs, do two-stage build:
