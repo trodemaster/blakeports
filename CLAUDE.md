@@ -162,19 +162,28 @@ upstream without the user's review.
 
 **Toolchain reporting** (branch `test/toolchain-report`, 2026-12-15): every
 build workflow, `Test port` and `Cache ports` print the port's active
-toolchain (MacPorts' `use_xcode`, DEVELOPER_DIR, `configure.cc`, SDK).
-Verified on all 19 runners: netatalk run 49696797204 (each reported
-compiler matches the one the build's configure found), Test port run
-49696803926, quickrecorder 49696800481 (Xcode), Cache ports 49697714627.
+toolchain (MacPorts' `use_xcode`, DEVELOPER_DIR, `configure.cc` path and
+version, SDK). Verified: all 21 build workflows on every runner each
+supports (214 jobs, 2026-12-16; each has the report, and where the build
+log names its compiler it matches), Test port for netatalk and icu on all
+19 runners (agrees with `portcompiler.tcl`), Cache ports on 10.15 and 27.
 
 - [ ] Merge `test/toolchain-report` into main (user's call), then delete it.
-- [ ] `updatemacports` prints the compiler base is built with; untested in
-  CI (only runs when base needs a rebuild).
+- [ ] `updatemacports` prints the base compiler on every run; untested in
+  CI (an unforced run still trims leaf ports on 10.5–10.11, so ask first).
 - [ ] macOS_27: Cache ports run 49697711293 hung in `umount` of the SMB
   cache share after publishing (cancelled). Left on the VM: the orphaned
   `cache-ports.sh`, `tee` and `umount`, and the mount
   `/private/tmp/packages-cache.46074`. Clear them (or reboot the VM) and
   find out why the unmount hangs on 27.
+- [ ] Port failures seen in those runs (not toolchain related): netatalk_client
+  `+fuse` on macOS_13 hangs Apple clang (CLT 14.3.1) in a meson fuse3 check
+  (killed after 30 min; its root `port` held the registry lock and blocked
+  the runner); ekctl's `swift test` has 5 failures on 15/26/27; previous on
+  all legacy runners (SDL3 is known_fail); icu on 10.10 (clang-11-bootstrap
+  "cannot create executables"); qemu-cat7 on 12 (bench tests fail to
+  link); lima-devl golangci-lint step on 13/14 (version not found in
+  `hack/tools/go.mod`).
 
 **Infrastructure reminders:**
 
