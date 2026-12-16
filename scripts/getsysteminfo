@@ -260,6 +260,8 @@ if [ -n "$MP_OUT" ]; then
     if [ "$MP_USE_XCODE" = "1" ]; then
         BUILD_TOOLCHAIN_KIND="Xcode"
         BUILD_TOOLCHAIN_VERSION=$(echo "$MP_OUT" | sed -n 's/^MP_XCODEVERSION=//p')
+        # the port needs Xcode and there is none: MacPorts says "none"
+        [ "$BUILD_TOOLCHAIN_VERSION" = "none" ] && BUILD_TOOLCHAIN_VERSION="(required, not installed)"
     elif [ "$MP_USE_XCODE" = "0" ]; then
         BUILD_TOOLCHAIN_KIND="Command Line Tools"
         BUILD_TOOLCHAIN_VERSION=$(echo "$MP_OUT" | sed -n 's/^MP_CLTVERSION=//p')
