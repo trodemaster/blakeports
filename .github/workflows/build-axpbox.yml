@@ -138,37 +138,10 @@ jobs:
         with:
           ref: ${{ inputs.branch || github.ref }}
 
-      - name: Gather system information
-        id: system-info
-        continue-on-error: true
-        run: |
-          echo "Running on: ${{ matrix.platform }}"
-          echo "Building port: axpbox"
-          echo "Building from branch: ${{ inputs.branch || github.ref_name }}"
-
-          eval $(./scripts/getsysteminfo emulators/axpbox)
-
-          echo "macos_version=${MACOS_VERSION}" >> $GITHUB_OUTPUT
-          echo "macos_major=${MACOS_MAJOR}" >> $GITHUB_OUTPUT
-          echo "macos_minor=${MACOS_MINOR}" >> $GITHUB_OUTPUT
-          echo "macos_build=${MACOS_BUILD}" >> $GITHUB_OUTPUT
-          echo "arch=${ARCH}" >> $GITHUB_OUTPUT
-          echo "xcode_version=${XCODE_VERSION}" >> $GITHUB_OUTPUT
-          echo "clt_version=${CLT_VERSION}" >> $GITHUB_OUTPUT
-          echo "build_toolchain=${BUILD_TOOLCHAIN}" >> $GITHUB_OUTPUT
-
-          echo ""
-          echo "System Information:"
-          sw_vers || echo "Could not determine macOS version"
-          echo ""
-          echo "Installed Xcode: ${XCODE_VERSION}"
-          echo "Installed Command Line Tools: ${CLT_VERSION}"
-          echo "Active build toolchain for axpbox: ${BUILD_TOOLCHAIN}"
-          echo "  DEVELOPER_DIR: ${BUILD_DEVELOPER_DIR}"
-          echo "  compiler: ${BUILD_COMPILER}"
-          echo "  SDK: ${BUILD_SDK}"
-          echo "- **${{ matrix.platform }}**: ${MACOS_PRODUCT_NAME} ${MACOS_VERSION} (${MACOS_BUILD}) ${ARCH}; axpbox builds with ${BUILD_TOOLCHAIN}, SDK ${BUILD_SDK}, ${BUILD_COMPILER}" >> "$GITHUB_STEP_SUMMARY"
-          echo "Architecture: ${ARCH}"
+      - name: Toolchain report
+        uses: ./.github/actions/toolchain-report
+        with:
+          port: emulators/axpbox
 
       - name: Setup MacPorts and BlakePorts Environment
         run: ./scripts/installmacports

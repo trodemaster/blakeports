@@ -1,0 +1,88 @@
+name: Toolchain report
+description: >
+  Print the installed Xcode and Command Line Tools and the toolchain MacPorts
+  builds a port with (Xcode or CLT version, DEVELOPER_DIR, configure.cc and
+  its version, SDK), using scripts/getsysteminfo from the checked-out repo.
+  Runs on the runner itself, or on a legacy VM over ssh when host is set.
+  Adds one line per job to the job summary. Needs the repo checked out.
+
+inputs:
+  port:
+    description: >
+      Port directory relative to the repo (net/netatalk) or a port name
+      (looked up as */<name>). Empty: MacPorts' default toolchain.
+    required: false
+    default: ''
+  host:
+    description: >
+      ssh host (from the runner's ssh config) of a legacy VM to report on.
+      Empty: report on this runner.
+    required: false
+    default: ''
+  remote-portdir:
+    description: >
+      With host: the port directory on the VM, if the port is there already
+      (otherwise MacPorts' default toolchain is reported).
+    required: false
+    default: ''
+  label:
+    description: Name for the job summary line (defaults to the port)
+    required: false
+    default: ''
+
+outputs:
+  toolchain:
+    description: Active build toolchain, e.g. "Command Line Tools 27.3.0.0.1796019205"
+    value: ${{ steps.report.outputs.toolchain }}
+  compiler:
+    description: Compiler MacPorts runs, with its version and path
+    value: ${{ steps.report.outputs.compiler }}
+  sdk:
+    description: SDK MacPorts builds against
+    value: ${{ steps.report.outputs.sdk }}
+
+runs:
+  using: composite
+  steps:
+    - id: report
+      shell: bash
+      env:
+        PORT: ${{ inputs.port }}
+        HOST: ${{ inputs.host }}
+        REMOTE_PORTDIR: ${{ inputs.remote-portdir }}
+        LABEL: ${{ inputs.label }}
+      run: |
+        set +e
+        script="$GITHUB_WORKSPACE/scripts/getsysteminfo"
+        out="$RUNNER_TEMP/toolchain-report.$$"
+        if [ -n "$HOST" ]; then
+          # The VM has no copy of the script: send it, read it whole before
+          # running so nothing in it can consume the rest from stdin
+          # a leading ~/ means the VM user's home
+          case "$REMOTE_PORTDIR" in
+            "~/"*) rdir="\"\$HOME\"/$(printf '%q' "${REMOTE_PORTDIR#\~/}")" ;;
+            "") rdir="" ;;
+            *) rdir=$(printf '%q' "$REMOTE_PORTDIR") ;;
+          esac
+          ssh -F ~/.ssh/config "$HOST" \
+            "S=\$(cat) && bash -c \"\$S\" getsysteminfo $rdir </dev/null" \
+            < "$script" > "$out.env" 2> "$out.txt"
+        else
+          dir="$PORT"
+          if [ -n "$dir" ] && [ ! -f "$GITHUB_WORKSPACE/$dir/Portfile" ]; then
+            dir=$(cd "$GITHUB_WORKSPACE" && ls -d ./*/"$PORT" 2>/dev/null | head -1)
+          fi
+          (cd "$GITHUB_WORKSPACE" && bash "$script" ${dir:+"$dir"}) \
+            </dev/null > "$out.env" 2> "$out.txt"
+        fi
+        sed -n '/^Operating System/,/^  SDK:/p' "$out.txt"
+        get() { sed -n "s/^export $1=\"\(.*\)\"$/\1/p" "$out.env"; }
+        {
+          echo "toolchain=$(get BUILD_TOOLCHAIN)"
+          echo "compiler=$(get BUILD_COMPILER)"
+          echo "sdk=$(get BUILD_SDK)"
+        } >> "$GITHUB_OUTPUT"
+        name="${LABEL:-${PORT:-default}}"
+        echo "- **${name}** on $(get MACOS_PRODUCT_NAME) $(get MACOS_VERSION) ($(get MACOS_BUILD)) $(get ARCH), MacPorts $(get MACPORTS_VERSION): $(get BUILD_TOOLCHAIN), SDK $(get BUILD_SDK), $(get BUILD_COMPILER)" >> "$GITHUB_STEP_SUMMARY"
+        rm -f "$out.env" "$out.txt"
+        exit 0

@@ -36,6 +36,16 @@ fi
 # Get architecture
 ARCH=$(uname -m 2>/dev/null || echo "Unknown")
 
+# MacPorts version ("Version: 2.12.7")
+MACPORTS_VERSION="N/A"
+for p in "$(command -v port 2>/dev/null)" /opt/local/bin/port; do
+    if [ -x "$p" ]; then
+        MACPORTS_VERSION=$("$p" version 2>/dev/null </dev/null | sed -n 's/^Version: *//p')
+        [ -n "$MACPORTS_VERSION" ] || MACPORTS_VERSION="N/A"
+        break
+    fi
+done
+
 # Extract major and minor version numbers
 if [[ "$MACOS_VERSION" != "Unknown" ]]; then
     MACOS_MAJOR=$(echo "$MACOS_VERSION" | cut -d. -f1)
@@ -357,6 +367,7 @@ export MACOS_PATCH="${MACOS_PATCH}"
 export MACOS_BUILD="${MACOS_BUILD}"
 export MACOS_PRODUCT_NAME="${MACOS_PRODUCT_NAME}"
 export ARCH="${ARCH}"
+export MACPORTS_VERSION="${MACPORTS_VERSION}"
 export XCODE_VERSION="${XCODE_VERSION}"
 export CLT_VERSION="${CLT_VERSION}"
 export XCODE_SELECT_PATH="${XCODE_SELECT_PATH}"
@@ -376,6 +387,7 @@ System Information Summary:
 ===========================
 Operating System: ${MACOS_PRODUCT_NAME} ${MACOS_VERSION} (Build ${MACOS_BUILD})
 Architecture: ${ARCH}
+MacPorts: ${MACPORTS_VERSION}
 Installed Xcode: ${XCODE_VERSION}
 Installed Command Line Tools: ${CLT_VERSION}
 Xcode Select Path: ${XCODE_SELECT_PATH}

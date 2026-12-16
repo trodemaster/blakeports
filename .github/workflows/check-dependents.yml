@@ -58,6 +58,11 @@ jobs:
       - name: Setup MacPorts
         run: ./scripts/installmacports
 
+      - name: Toolchain report
+        uses: ./.github/actions/toolchain-report
+        with:
+          port: ${{ inputs.lib }}
+
       - name: Export the base tree
         env:
           BASE_REF: ${{ inputs.base_ref }}

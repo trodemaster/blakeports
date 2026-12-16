@@ -303,40 +303,11 @@ jobs:
         with:
           ref: ${{ inputs.branch || github.ref }}
 
-      - name: Gather system information
+      - name: Toolchain report
         if: matrix.type == 'modern'
-        id: system-info
-        continue-on-error: true
-        run: |
-          echo "Running on: ${{ matrix.platform }}"
-          echo "Building port: libcbor"
-          echo "Building from branch: ${{ inputs.branch || github.ref_name }}"
-          
-          # Use centralized system info script
-          eval $(./scripts/getsysteminfo devel/libcbor)
-          
-          # Export variables for GitHub Actions
-          echo "macos_version=${MACOS_VERSION}" >> $GITHUB_OUTPUT
-          echo "macos_major=${MACOS_MAJOR}" >> $GITHUB_OUTPUT
-          echo "macos_minor=${MACOS_MINOR}" >> $GITHUB_OUTPUT
-          echo "macos_build=${MACOS_BUILD}" >> $GITHUB_OUTPUT
-          echo "arch=${ARCH}" >> $GITHUB_OUTPUT
-          echo "xcode_version=${XCODE_VERSION}" >> $GITHUB_OUTPUT
-          echo "clt_version=${CLT_VERSION}" >> $GITHUB_OUTPUT
-          echo "build_toolchain=${BUILD_TOOLCHAIN}" >> $GITHUB_OUTPUT
-          
-          echo ""
-          echo "System Information:"
-          sw_vers || echo "⚠️  Could not determine macOS version"
-          echo ""
-          echo "Installed Xcode: ${XCODE_VERSION}"
-          echo "Installed Command Line Tools: ${CLT_VERSION}"
-          echo "Active build toolchain for libcbor: ${BUILD_TOOLCHAIN}"
-          echo "  DEVELOPER_DIR: ${BUILD_DEVELOPER_DIR}"
-          echo "  compiler: ${BUILD_COMPILER}"
-          echo "  SDK: ${BUILD_SDK}"
-          echo "- **${{ matrix.platform }}**: ${MACOS_PRODUCT_NAME} ${MACOS_VERSION} (${MACOS_BUILD}) ${ARCH}; libcbor builds with ${BUILD_TOOLCHAIN}, SDK ${BUILD_SDK}, ${BUILD_COMPILER}" >> "$GITHUB_STEP_SUMMARY"
-          echo "Architecture: ${ARCH}"
+        uses: ./.github/actions/toolchain-report
+        with:
+          port: devel/libcbor
 
       - name: Setup MacPorts and BlakePorts Environment
         if: matrix.type == 'modern'
@@ -422,21 +393,6 @@ jobs:
           
           echo "✅ Configuration verified. Will connect to: $VM_USERNAME@$VM_IP"
 
-      - name: Gather system information (legacy VM)
-        if: matrix.type == 'legacy'
-        id: legacy-system-info
-        continue-on-error: true
-        run: |
-          echo "=================================================="
-          echo "  Building libcbor on Mac OS X ${{ matrix.os_version }} (${{ matrix.vm_name }})"
-          echo "=================================================="
-          # getsysteminfo from this checkout, run on the VM (it has no copy of
-          # the repo yet). The port is not on the VM yet either, so this is the
-          # toolchain MacPorts picks for an ordinary port; install-deps reports
-          # the one for libcbor itself.
-          ssh -F ~/.ssh/config ${{ matrix.platform }} 'S=$(cat) && bash -c "$S" getsysteminfo </dev/null' < scripts/getsysteminfo 2>&1 >/dev/null
-          ssh -F ~/.ssh/config ${{ matrix.platform }} 'uname -a'
-
       - name: Download repository tarball
         if: matrix.type == 'legacy'
         run: |
@@ -482,6 +438,14 @@ jobs:
             rm /tmp/blakeports.tar.gz
             echo "✅ Repository ready"
           EOF
+
+      - name: Toolchain report (legacy VM)
+        if: matrix.type == 'legacy'
+        uses: ./.github/actions/toolchain-report
+        with:
+          host: ${{ matrix.platform }}
+          remote-portdir: /Users/blake/code/blakeports/devel/libcbor
+          label: devel/libcbor
 
       - name: Verify MacPorts and setup environment
         if: matrix.type == 'legacy'

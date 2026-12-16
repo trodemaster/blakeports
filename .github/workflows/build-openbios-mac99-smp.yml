@@ -89,22 +89,10 @@ jobs:
         with:
           ref: ${{ inputs.branch || github.ref }}
 
-      - name: Gather system information
-        id: system-info
-        continue-on-error: true
-        run: |
-          echo "Running on: ${{ matrix.platform }}"
-          echo "Building port: openbios-mac99-smp"
-          eval $(./scripts/getsysteminfo emulators/openbios-mac99-smp)
-          sw_vers || echo "Could not determine macOS version"
-          echo "Arch: ${ARCH}"
-          echo "Installed Xcode: ${XCODE_VERSION}"
-          echo "Installed Command Line Tools: ${CLT_VERSION}"
-          echo "Active build toolchain for openbios-mac99-smp: ${BUILD_TOOLCHAIN}"
-          echo "  DEVELOPER_DIR: ${BUILD_DEVELOPER_DIR}"
-          echo "  compiler: ${BUILD_COMPILER}"
-          echo "  SDK: ${BUILD_SDK}"
-          echo "- **${{ matrix.platform }}**: ${MACOS_PRODUCT_NAME} ${MACOS_VERSION} (${MACOS_BUILD}) ${ARCH}; openbios-mac99-smp builds with ${BUILD_TOOLCHAIN}, SDK ${BUILD_SDK}, ${BUILD_COMPILER}" >> "$GITHUB_STEP_SUMMARY"
+      - name: Toolchain report
+        uses: ./.github/actions/toolchain-report
+        with:
+          port: emulators/openbios-mac99-smp
 
       - name: Setup MacPorts and BlakePorts Environment
         run: ./scripts/installmacports
