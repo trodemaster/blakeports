@@ -160,27 +160,21 @@ upstream without the user's review.
   (`suppressFirstLoginSetup` broken on 27) and the password reply on
   [#5516](https://github.com/lima-vm/lima/issues/5516).
 
-**Toolchain reporting** (on main 2026-12-16): every
-build workflow, `Test port`, `Check dependents` and `Cache ports` print the
-port's active toolchain (MacPorts' `use_xcode`, DEVELOPER_DIR,
-`configure.cc` path and version, SDK, MacPorts version). The workflows all
-use one composite action, `.github/actions/toolchain-report` (wraps
-`scripts/getsysteminfo`; `host:` runs it on a legacy VM over ssh, after the
-repo is on the VM); `install-deps` and `cache-ports.sh` print it again per
-port. Verified on branch `test/toolchain-action`, 2026-12-16: all 21 build
-workflows on every runner each supports, Test port on all 19 runners and
-Check dependents on 15/26/27, 235 jobs; every one has the action's report
-for its port, and it matches install-deps' report in every job. (Check
-dependents itself failed there: give `base_ref=origin/main`, not `main`.)
+**Toolchain reporting** (on main 2026-12-16): every workflow that builds
+ports prints the port's active toolchain (MacPorts' `use_xcode`,
+DEVELOPER_DIR, `configure.cc` path and version, SDK, MacPorts version):
+the 21 build workflows, `Test port` and `Check dependents` through one
+composite action, `.github/actions/toolchain-report` (wraps
+`scripts/getsysteminfo`; `host:` runs it on a legacy VM over ssh, after
+the repo is on the VM), `install-deps` and `cache-ports.sh` again per port,
+and `updatemacports` the compiler base would be rebuilt with. Workflows
+that build nothing (Cleanup, Fetch speed, Prune cache, VMware jobs) don't
+report, by the user's choice. Verified in CI on every runner each workflow
+offers: build workflows, Test port (19) and Check dependents (12–27) on
+2026-12-16/17, 241 jobs, the action's report matching install-deps' in
+every job; Cache ports zlib on all 16 runners it offers; Update MacPorts
+on 10.5–10.11 and leopard-ppc (run 50193985954).
 
-- [ ] `updatemacports` prints the base compiler on every run; not yet seen
-  in CI (the user chose not to run it just for this: an unforced run still
-  trims leaf ports on 10.5–10.11). Check it in the next real run.
-- [ ] macOS_27: Cache ports run 49697711293 hung in `umount` of the SMB
-  cache share after publishing (cancelled). Left on the VM: the orphaned
-  `cache-ports.sh`, `tee` and `umount`, and the mount
-  `/private/tmp/packages-cache.46074`. Clear them (or reboot the VM) and
-  find out why the unmount hangs on 27.
 - [ ] Port failures seen in those runs (not toolchain related): netatalk_client
   `+fuse` on macOS_13 hangs Apple clang (CLT 14.3.1) in a meson fuse3 check
   (killed after 30 min; its root `port` held the registry lock and blocked
@@ -194,6 +188,16 @@ dependents itself failed there: give `base_ref=origin/main`, not `main`.)
 
 **Infrastructure reminders:**
 
+- [ ] far-star ghrunnerd doesn't clear a stale `.runner_migrated` in the
+  guest: on 2026-12-17 `runner_up macos-27` dropped the GitHub
+  registration, then `config.sh` refused ("already configured"). Moved
+  aside by hand (`/opt/actions-runner/.runner_migrated.stale-20261217`).
+  The fix is the uncommitted `guest.go` cleanup on darkstar (below);
+  commit it and update far-star's binary.
+- far-star `config/distfiles-cache` (the curl bootstrap distfiles the
+  Update MacPorts workflow needs for leopard-ppc) was missing; copied from
+  darkstar's on 2026-12-17. Refresh it with darkstar's
+  `host/cache-distfiles-from-vm.sh` when that one is refreshed.
 - [ ] Back up the packages.jibb.tv signing key,
   darkstar `/var/lib/macports-packages/key/.signify.key`.
 - [ ] umac ghrunnerd: pull actions_runners `cc706bd` (launchd
