@@ -357,6 +357,25 @@ if [ "$BUILD_DEVELOPER_DIR" != "Unknown" ] && [ "$BUILD_SDK" = "Unknown" ]; then
 fi
 BUILD_TOOLCHAIN="${BUILD_TOOLCHAIN_KIND} ${BUILD_TOOLCHAIN_VERSION}"
 
+# The "Tested on" lines of the macports-ports PR template, for the toolchain
+# MacPorts builds with (the template's own one-liner names Xcode whenever
+# xcodebuild works, even when MacPorts uses the Command Line Tools)
+case "$ARCH" in
+    "Power Macintosh") TESTED_ARCH=ppc ;;
+    *) TESTED_ARCH="$ARCH" ;;
+esac
+TESTED_ON_OS="macOS ${MACOS_VERSION} ${MACOS_BUILD} ${TESTED_ARCH}"
+TESTED_ON_TOOLCHAIN="$BUILD_TOOLCHAIN"
+if [ "$BUILD_TOOLCHAIN_KIND" = "Xcode" ] && [ -d "$BUILD_DEVELOPER_DIR" ]; then
+    # that Xcode's own version and build ("Build version 17C52", Xcode 3:
+    # "BuildVersion: 9M2809")
+    out=$(DEVELOPER_DIR="$BUILD_DEVELOPER_DIR" xcodebuild -version 2>/dev/null </dev/null)
+    v=$(echo "$out" | sed -n 's/^Xcode \([0-9][0-9.]*\).*/\1/p' | head -1)
+    b=$(echo "$out" | sed -n 's/^Build *[Vv]ersion:* *//p' | head -1)
+    [ -n "$v" ] && TESTED_ON_TOOLCHAIN="Xcode $v${b:+ $b}"
+fi
+TESTED_ON="${TESTED_ON_OS} / ${TESTED_ON_TOOLCHAIN}"
+
 # Output variables in a format that can be sourced or used in CI/CD
 # Format: export VAR="value"
 cat <<EOF
@@ -373,6 +392,8 @@ export CLT_VERSION="${CLT_VERSION}"
 export XCODE_SELECT_PATH="${XCODE_SELECT_PATH}"
 export BUILD_TOOLCHAIN="${BUILD_TOOLCHAIN}"
 export BUILD_TOOLCHAIN_KIND="${BUILD_TOOLCHAIN_KIND}"
+export TESTED_ON_OS="${TESTED_ON_OS}"
+export TESTED_ON_TOOLCHAIN="${TESTED_ON_TOOLCHAIN}"
 export BUILD_TOOLCHAIN_VERSION="${BUILD_TOOLCHAIN_VERSION}"
 export BUILD_DEVELOPER_DIR="${BUILD_DEVELOPER_DIR}"
 export BUILD_TOOLCHAIN_SOURCE="${BUILD_TOOLCHAIN_SOURCE}"
@@ -395,6 +416,7 @@ Active build toolchain${PORT_LABEL}: ${BUILD_TOOLCHAIN} (source: ${BUILD_TOOLCHA
   DEVELOPER_DIR: ${BUILD_DEVELOPER_DIR}
   compiler: ${BUILD_COMPILER}
   SDK: ${BUILD_SDK}
+Tested on${PORT_LABEL}: ${TESTED_ON}
 ===========================
 
 EOF

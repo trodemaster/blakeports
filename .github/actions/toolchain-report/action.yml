@@ -75,7 +75,7 @@ runs:
           (cd "$GITHUB_WORKSPACE" && bash "$script" ${dir:+"$dir"}) \
             </dev/null > "$out.env" 2> "$out.txt"
         fi
-        sed -n '/^Operating System/,/^  SDK:/p' "$out.txt"
+        sed -n '/^Operating System/,/^Tested on/p' "$out.txt"
         get() { sed -n "s/^export $1=\"\(.*\)\"$/\1/p" "$out.env"; }
         {
           echo "toolchain=$(get BUILD_TOOLCHAIN)"

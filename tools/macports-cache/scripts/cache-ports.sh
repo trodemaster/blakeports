@@ -214,7 +214,7 @@ for spec in $SPECS; do
         pdir=$(port dir "$pname" </dev/null 2>/dev/null) || pdir=""
         echo "Build toolchain for $pname:"
         bash "$PORTS_TREE/scripts/getsysteminfo" ${pdir:+"$pdir"} </dev/null 2>&1 >/dev/null | \
-            sed -n '/^Operating System/,/^  SDK:/p'
+            sed -n '/^Operating System/,/^Tested on/p'
     fi
     if [ $rc -eq 0 ]; then
         status="built"

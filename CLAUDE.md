@@ -223,6 +223,7 @@ on 10.5–10.11 and leopard-ppc (run 50193985954).
 | `scripts/syncports` | Syncs the official ports tree when it is more than a day old |
 | `scripts/install-deps` | Installs dependencies for a port (build + runtime or runtime-only); on exit prints the toolchain MacPorts builds that port with |
 | `scripts/getsysteminfo [portdir]` | Installed Xcode/CLT, and the active build toolchain MacPorts uses for the port (Xcode or CLT version, DEVELOPER_DIR, `configure.compiler`, SDK); 10.5 to 27. Quote its "Active build toolchain" line in macports-ports PRs, not the installed Xcode |
+| `scripts/tested-on [port...]` | The "Tested on" section for a macports-ports PR: per runner, the latest build's macOS version, result, port version and the Xcode or CLT MacPorts built it with (from each job's "Tested on" log line). No ports: every port @trodemaster maintains upstream. `--branch`, `--run ID` |
 | `scripts/syncfromgitports` | Syncs `_resources` and port directories from upstream MacPorts |
 | `scripts/check-updates.sh` | Reports ports with newer upstream releases and others' macports-ports PRs; `--all` adds blakeports-only ports (see the `check-updates` skill) |
 | `scripts/fulltest` | Comprehensive test - recreates runners and triggers all builds |

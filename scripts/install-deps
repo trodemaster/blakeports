@@ -83,7 +83,7 @@ report_toolchain() {
     echo ""
     echo "Build toolchain for $PORTNAME:"
     bash "$SCRIPT_DIR/getsysteminfo" ${dir:+"$dir"} </dev/null 2>&1 >/dev/null | \
-        sed -n '/^Operating System/,/^  SDK:/p'
+        sed -n '/^Operating System/,/^Tested on/p'
     return $rc
 }
 trap report_toolchain EXIT

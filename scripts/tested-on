@@ -1,0 +1,152 @@
+#!/usr/bin/env bash
+# For each port, the macOS versions its CI build ran on, the result there,
+# and the Xcode or Command Line Tools MacPorts built it with: the "Tested on"
+# section of a macports-ports PR.
+#
+# Usage: scripts/tested-on [--branch B] [--runs N] [--run ID] [port...]
+#   port...    ports to report (default: the ports ports.macports.org lists
+#              @trodemaster as maintainer of)
+#   --branch   only runs on this branch (default main)
+#   --runs     how many recent runs of a port's build workflow to look through
+#              for each runner's latest job (default 15)
+#   --run ID   report this one run only (one port)
+#
+# The toolchain comes from the "Tested on" line scripts/getsysteminfo prints in
+# every build job (the toolchain MacPorts used, not just what is installed).
+# Logs from before that line existed fall back to its "Active build
+# toolchain" line, which has no Xcode build number.
+set -euo pipefail
+
+REPO=trodemaster/blakeports
+BRANCH=main
+NRUNS=15
+RUN_ID=""
+PORTS=()
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --branch) BRANCH="$2"; shift 2 ;;
+        --runs) NRUNS="$2"; shift 2 ;;
+        --run) RUN_ID="$2"; shift 2 ;;
+        -h|--help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -*) echo "unknown option $1" >&2; exit 2 ;;
+        *) PORTS+=("$1"); shift ;;
+    esac
+done
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_DIR="$(dirname "$SCRIPT_DIR")"
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/tested-on.XXXXXX")
+trap 'rm -rf "$WORK"' EXIT
+
+if [ ${#PORTS[@]} -eq 0 ]; then
+    list=$(curl -sf https://ports.macports.org/api/v1/maintainer/trodemaster/ |
+        jq -r '.[].ports[]') || { echo "could not fetch the maintained ports" >&2; exit 1; }
+    # subports (netatalk4) build in their parent's workflow
+    for p in $list; do
+        d=$(ls -d "$REPO_DIR"/*/"$p" 2>/dev/null | head -1)
+        [ -n "$d" ] && PORTS+=("$p")
+    done
+fi
+[ -z "$RUN_ID" ] || [ ${#PORTS[@]} -eq 1 ] || { echo "--run takes one port" >&2; exit 2; }
+
+# "15.8.3" -> sortable "015008003"
+vkey() { echo "$1" | awk -F. '{printf "%03d%03d%03d", $1, $2, $3}'; }
+
+report_port() {
+    local port="$1" wf="build-$1.yml" runs
+    if [ ! -f "$REPO_DIR/.github/workflows/$wf" ]; then
+        echo "## $port"; echo; echo "No build workflow ($wf)."; echo; return
+    fi
+    if [ -n "$RUN_ID" ]; then
+        runs="$RUN_ID"
+    else
+        runs=$(gh api "repos/$REPO/actions/workflows/$wf/runs?branch=$BRANCH&status=completed&per_page=$NRUNS" \
+            --jq '.workflow_runs[].id')
+    fi
+    [ -n "$runs" ] || { echo "## $port"; echo; echo "No completed runs on $BRANCH."; echo; return; }
+
+    # each runner's newest job that ran to an end (not cancelled or skipped)
+    : > "$WORK/jobs"
+    local r
+    for r in $runs; do
+        gh api --paginate "repos/$REPO/actions/runs/$r/jobs?per_page=100" \
+            --jq '.jobs[] | select(.conclusion == "success" or .conclusion == "failure")
+                  | select(.name | test("\\(")) | [.id, .name, .conclusion, .completed_at, '"$r"'] | @tsv' \
+            >> "$WORK/jobs"
+    done
+    declare -A seen=()
+    : > "$WORK/rows"
+    local id name concl when run runner log os arch tc ver fstep line
+    while IFS=$'\t' read -r id name concl when run; do
+        runner=${name##*(}; runner=${runner%)*}; runner=${runner%%,*}
+        [ -z "${seen[$runner]:-}" ] || continue
+        seen[$runner]=1
+        log="$WORK/$id.log"
+        gh api --allow-escape-sequences "repos/$REPO/actions/jobs/$id/logs" 2>/dev/null |
+            sed 's/^[^ ]* //; s/\x1b\[[0-9;]*m//g' > "$log" || true
+        line=$(grep -m1 '^Tested on[^:]*: ' "$log" | sed 's/^Tested on[^:]*: //') || true
+        if [ -n "$line" ]; then
+            os=${line%% / *}; tc=${line#* / }
+        else
+            # Older logs. The OS is there ("Operating System: macOS 27.3 (Build
+            # 26C62)", or sw_vers' ProductVersion/BuildVersion on legacy VMs).
+            # The toolchain is only there from 2026-12-16 ("Active build
+            # toolchain", without the Xcode build); before that the logs show
+            # what was installed, not what MacPorts used, so don't guess.
+            os=$(grep -m1 '^Operating System: ' "$log" |
+                sed 's/^Operating System: [^0-9]*\([0-9.]*\) (Build \(.*\))$/macOS \1 \2/') || true
+            if [ -z "$os" ]; then
+                local pv bv
+                pv=$(grep -m1 '^ProductVersion:' "$log" | awk '{print $2}') || true
+                bv=$(grep -m1 '^BuildVersion:' "$log" | awk '{print $2}') || true
+                [ -n "$pv" ] && os="macOS $pv $bv"
+            fi
+            arch=$(grep -m1 '^Architecture: ' "$log" | sed 's/^Architecture: //; s/Power Macintosh/ppc/') || true
+            [ -n "$os" ] && os="$os${arch:+ $arch}"
+            tc=$(grep -m1 '^Active build toolchain' "$log" |
+                sed 's/^Active build toolchain[^:]*: //; s/ (source: .*)$//') || true
+        fi
+        [ -n "$os" ] || os="? ($runner: no system report in the log)"
+        [ -n "$tc" ] || tc="not recorded (build predates the toolchain report)"
+        # the port's own install line, not a dependency's
+        ver=$(grep -i -m1 -E "^--->  (Installing|Activating) $port @" "$log" |
+            sed -E 's/^--->  [A-Za-z]+ [^ ]+ @([^ ]+).*/\1/') || true
+        fstep=""
+        if [ "$concl" = failure ]; then
+            fstep=$(gh api "repos/$REPO/actions/jobs/$id" \
+                --jq '[.steps[] | select(.conclusion == "failure") | .name] | first // ""') || true
+        fi
+        printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+            "$(vkey "$(echo "$os" | awk '{print $2}')")" "$os" "$tc" "$concl" "${fstep:--}" "${ver:--}" \
+            "[${when%%T*}](https://github.com/$REPO/actions/runs/$run/job/$id)" >> "$WORK/rows"
+    done < "$WORK/jobs"
+
+    echo "## $port"
+    echo
+    echo "| macOS | Toolchain MacPorts used | Result | Version | Job |"
+    echo "|---|---|---|---|---|"
+    sort -t$'\t' -k1,1r -k2,2 "$WORK/rows" | while IFS=$'\t' read -r _ os tc concl fstep ver job; do
+        [ "$fstep" = - ] && fstep=""
+        res="pass"; [ "$concl" = success ] || res="**fail**${fstep:+ ($fstep)}"
+        echo "| $os | $tc | $res | $ver | $job |"
+    done
+    echo
+    # the PR's "Tested on" lines: passing builds whose toolchain is recorded
+    awk -F'\t' '$4 == "success" && $3 !~ /^not recorded/' "$WORK/rows" > "$WORK/pass"
+    if [ -s "$WORK/pass" ]; then
+        echo "Tested on (passing builds, for the PR):"
+        echo
+        echo '```'
+        sort -t$'\t' -k1,1r -k2,2 "$WORK/pass" | awk -F'\t' '{ print $2; print $3 }'
+        echo '```'
+        echo
+    fi
+    if awk -F'\t' '$3 ~ /^not recorded/ { f = 1 } END { exit !f }' "$WORK/rows"; then
+        echo "Some runners' latest build predates the toolchain report: rebuild there to record it."
+        echo
+    fi
+}
+
+for p in "${PORTS[@]}"; do
+    report_port "$p"
+done
