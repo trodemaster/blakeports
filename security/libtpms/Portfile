@@ -41,6 +41,11 @@ use_autoreconf      yes
 compiler.blacklist-append \
                     *gcc-4.* {clang < 700}
 
+# NVDynamic.c: error: suggest braces around initialization of subobject
+# (-Wall -Werror with the Xcode clang on 10.10 to 10.14)
+configure.cflags-append \
+                    -Wno-missing-braces
+
 configure.args-append \
                     --with-openssl \
                     --with-tpm2 \
