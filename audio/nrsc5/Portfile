@@ -4,7 +4,7 @@ PortSystem          1.0
 PortGroup           github 1.0
 PortGroup           cmake 1.1
 
-github.setup        theori-io nrsc5 3.2.0 v
+github.setup        theori-io nrsc5 3.3.0 v
 github.tarball_from archive
 
 categories          audio
@@ -20,9 +20,9 @@ description         This program receives NRSC-5 digital radio stations using an
 long_description    {*}${description}. It offers a command-line interface \
                     as well as an API upon which other applications can be built.
 
-checksums           rmd160  177689bcb6b594f3e732ceb96eb1f2f13cfa4c8b \
-                    sha256  8e3bc5ca66256da7c16b617cbd0271a62096411c08e973893191b83c02ecae21 \
-                    size    23191012
+checksums           rmd160  c0ad3f1f68ea9aa43419429195dac8dc8429a9a4 \
+                    sha256  99d236779aa9b3d91026b0a24d704a336ffc0c3d9e1054ac1eb8636184f91b6b \
+                    size    23192060
                                         
 patchfiles          CMakeLists.txt.diff
 
