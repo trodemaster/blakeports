@@ -103,18 +103,20 @@ changes, so syncing is a real update, not a copy):
 
 **Upstream PRs by others:**
 
-- [ ] **libcbor 0.15.0 on hold** — it returns NULL handles for empty
+- [ ] **libcbor 0.15.x on hold** (latest 0.15.2, 2026-12-19) — it returns NULL handles for empty
   arrays/maps/strings and libfido2 1.17.0 rejects them (`set_attstmt({})`
   → `FIDO_ERR_INVALID_ARGUMENT`, reproduced 2026-11-17; libfido2's own
   tests still pass). Fix is libfido2 PR [#1018](https://github.com/Yubico/libfido2/pull/1018),
-  unreviewed. 0.14.1 (security only) committed 10392db, built on all 19
+  merged to its main 2026-11-30 (GitHub shows it closed), not yet in a
+  release (latest is 1.17.0). 0.14.1 has two low-severity advisories fixed
+  in 0.15.1 and 0.15.2 (GHSA-395p-m7q2-jqh7; GHSA-jjp4-73pq-ppx9, not in
+  default builds). 0.14.1 (security only) committed 10392db, built on all 19
   runners; upstream PR [#36855](https://github.com/macports/macports-ports/pull/36855)
   merged 2026-11-18 (blakeports matches it). Trac [#74715](https://trac.macports.org/ticket/74715) filed. Bump 0.15 once libfido2
   releases the fix; that also needs a libfido2 revision bump upstream.
   Decision 2026-11-29: no patch import; wait for the next libfido2
   release. Tags run about yearly (1.16.0 2025-05-06, 1.17.0 2026-04-15),
-  so expect 1.18 around March-April 2027, and #1018 is likely to get
-  reviewed close to it. The libfido2 revbump for libcbor 0.14 (upstream
+  so expect 1.18 around March-April 2027. The libfido2 revbump for libcbor 0.14 (upstream
   PR [#37335](https://github.com/macports/macports-ports/pull/37335))
   merged 2026-11-30 (upstream is at revision 1; blakeports stays at 0,
   since it has no revbumps). libfido2 is the only port that uses libcbor.
