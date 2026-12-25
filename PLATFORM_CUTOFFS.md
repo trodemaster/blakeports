@@ -15,9 +15,6 @@ grep -rn --include=Portfile -E '^platforms .*>=' . | grep -v _resources
 
 | Port | Minimum | Darwin | Set in | Why |
 |---|---|---|---|---|
-| [libfido2](security/libfido2/Portfile) | 10.6 Snow Leopard | `>= 10` | `fb25df2` | Leopard compat code is broken; not worth fixing ([details](#libfido2)) |
-| [libtpms](security/libtpms/Portfile) | 10.7 Lion | `>= 11` | `f3e7e7f` | Fails on Leopard PPC; not worth fixing ([details](#libtpms-swtpm)) |
-| [swtpm](sysutils/swtpm/Portfile) | 10.7 Lion | `>= 11` | `f3e7e7f` | Needs libtpms, and libusb on Leopard ([details](#libtpms-swtpm)) |
 | [vd_agent](sysutils/vd_agent/Portfile) | macOS 11 Big Sur | `>= 20` | `5d147a1` | Not recorded; the port also requires Xcode 15 or later |
 | [netatalk_client](net/netatalk_client/Portfile) | macOS 12 Monterey | `>= 21` | `7f979a5` | Matches macFUSE 5.x's own minimum |
 | [SwiftKHD](sysutils/SwiftKHD/Portfile) | macOS 13 Ventura | `>= 22` | `7400e96` | Upstream requires macOS 13 or later |
@@ -25,35 +22,9 @@ grep -rn --include=Portfile -E '^platforms .*>=' . | grep -v _resources
 | [omlx-app](aqua/omlx-app/Portfile) | macOS 15 Sequoia | `>= 24` | `78b72ad` | Requires macOS 15; a `pre-fetch` check also enforces it |
 | [quickrecorder](aqua/quickrecorder/Portfile) | macOS 27 | `>= 27` | this commit | Only used on macOS 27; a `pre-fetch` check also enforces it |
 
-## Legacy cutoffs in detail
-
-These were set on 2026-10-23 after cache runs on the legacy VMs. The policy is
-not to carry fixes for systems this old when a port fails there. Lion (10.7)
-and later built every port below.
-
-### libfido2
-
-- **Leopard i386:** clang with `-Werror` rejects the 10.5-only compat code
-  that `patch-hid_osx.diff` added to `src/hid_osx.c`. That code returns the
-  address of a local buffer (`path`), reads the uninitialized `s`, and
-  leaves `dev` unused.
-- **Leopard PPC:** it only built because `patch-werror.diff` hid those errors,
-  so the device-path function was probably broken there too.
-- **Removed with the cutoff:** both 10.5-only patches and the Leopard workflow
-  inputs.
-- **Cache:** the PPC archive cached before the cutoff
-  (`libfido2-1.17.0_0.darwin_9.ppc`) is still on `packages.jibb.tv`.
-
-### libtpms, swtpm
-
-- **libtpms on Leopard PPC (GCC 15):**
-  `tpm2/RunCommand.c:105: 'noreturn' function does return [-Werror]`.
-  `_plat__Fail()` is declared noreturn and ends in `longjmp()`, which Leopard's
-  `<setjmp.h>` doesn't mark noreturn. `configure.ac` hardcodes `-Werror` in
-  `AM_CFLAGS`.
-- **swtpm:** depends on libtpms. On Leopard i386 it also needs libusb (below).
-- **Snow Leopard:** built both, but the cutoff is Lion because 10.6 wasn't
-  otherwise tested. swtpm's archive also failed to submit there.
+Ports maintained in MacPorts (libfido2, libtpms, swtpm, nrsc5) follow
+upstream's supported systems, so they have no local cutoff. The ones set on
+2026-10-23 were removed on 2026-12-25.
 
 ## Adding a cutoff
 

@@ -76,22 +76,18 @@ and ppc, minimal fix, verify on all builders, write up, draft PR for review):
   upstream 3.14.10; [#73578](https://trac.macports.org/ticket/73578) is
   closed (`_blake2`).
 
-**libfido2 differs from upstream for Leopard** — blakeports' `security/libfido2`
-Portfile is not upstream's. `fb25df2` (2026-10-23) added
-`platforms {darwin >= 10}` and dropped `patch-hid_osx.diff` (10.5) and
-`patch-werror.diff` (ppc). Reason then: on Leopard i386 clang `-Werror` rejects
-the 10.5 compat code in `patch-hid_osx.diff` (returns the address of a local
-buffer, reads an uninitialized variable), and ppc only built because
-`patch-werror.diff` hid it. Upstream macports-ports still carries both patches.
-Goal: the port matches upstream verbatim, like qemu now does. Found while
-checking the libfido2 revbump for the libcbor 0.14 rename (2026-11-29).
+**Leopard and Snow Leopard, ports synced with upstream** — on 2026-12-25
+libfido2, libtpms, swtpm and nrsc5 went back to upstream's supported systems
+(the local `platforms` cutoffs from `f3e7e7f` and `fb25df2` are gone; libfido2
+differs only in `revision`). Failures seen in October, to re-check and fix
+upstream or ask there whether it wants a cutoff:
 
-- [ ] Reproduce with upstream's Portfile on cleaned 10.5 i386 and ppc (same
-  method as the Leopard netatalk deps above). Does upstream's libfido2 build
-  there? If it fails, find the smallest fix for `patch-hid_osx.diff`.
-- [ ] Then either fix upstream's patches (draft for review) or ask whether
-  upstream wants `platforms {darwin >= 10}`; sync blakeports to the result.
-  Today `build-libfido2.yml` has no Leopard options, so add them back to test.
+- [ ] **libfido2** on 10.5 i386: clang `-Werror` rejects `patch-hid_osx.diff`
+  (returns the address of a local buffer, reads an uninitialized variable).
+  ppc only builds because `patch-werror.diff` hides it.
+- [ ] **libtpms** on 10.5 ppc: gcc `-Werror`, `RunCommand.c:105` "'noreturn'
+  function does return" (`longjmp` isn't marked noreturn in 10.5's headers).
+- [ ] **nrsc5**, **swtpm** dependencies: libusb on 10.5, doxygen on 10.6.
 
 **Behind upstream master** (2026-11-20 check; all carry blakeports
 changes, so syncing is a real update, not a copy):
