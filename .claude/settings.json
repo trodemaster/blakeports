@@ -13,7 +13,8 @@
         "ftp.gnu.org",
         "ftp.openbsd.org",
         "www.python.org",
-        "download.qemu.org"
+        "download.qemu.org",
+        "results-receiver.actions.githubusercontent.com"
       ]
     }
   }
