@@ -18,7 +18,6 @@ grep -rn --include=Portfile -E '^platforms .*>=' . | grep -v _resources
 | [libfido2](security/libfido2/Portfile) | 10.6 Snow Leopard | `>= 10` | `fb25df2` | Leopard compat code is broken; not worth fixing ([details](#libfido2)) |
 | [libtpms](security/libtpms/Portfile) | 10.7 Lion | `>= 11` | `f3e7e7f` | Fails on Leopard PPC; not worth fixing ([details](#libtpms-swtpm)) |
 | [swtpm](sysutils/swtpm/Portfile) | 10.7 Lion | `>= 11` | `f3e7e7f` | Needs libtpms, and libusb on Leopard ([details](#libtpms-swtpm)) |
-| [nrsc5](audio/nrsc5/Portfile) | 10.7 Lion | `>= 11` | `f3e7e7f` | libusb and doxygen fail on 10.5/10.6 ([details](#nrsc5)) |
 | [vd_agent](sysutils/vd_agent/Portfile) | macOS 11 Big Sur | `>= 20` | `5d147a1` | Not recorded; the port also requires Xcode 15 or later |
 | [netatalk_client](net/netatalk_client/Portfile) | macOS 12 Monterey | `>= 21` | `7f979a5` | Matches macFUSE 5.x's own minimum |
 | [SwiftKHD](sysutils/SwiftKHD/Portfile) | macOS 13 Ventura | `>= 22` | `7400e96` | Upstream requires macOS 13 or later |
@@ -55,19 +54,6 @@ and later built every port below.
 - **swtpm:** depends on libtpms. On Leopard i386 it also needs libusb (below).
 - **Snow Leopard:** built both, but the cutoff is Lion because 10.6 wasn't
   otherwise tested. swtpm's archive also failed to submit there.
-
-### nrsc5
-
-nrsc5 needs libusb through rtl-sdr, plus doxygen to build:
-
-- **Leopard PPC:** upstream libusb fails in `os/darwin_usb.c:995`, because
-  `kUSBVendorString` and the related IOKit constants aren't in the 10.5 SDK.
-- **Leopard i386:** libusb's toolchain dependency `gcc15-libcxx` refuses to
-  build while `libunwind-headers` is active.
-- **Snow Leopard:** doxygen fails to build.
-
-The port's `legacysupport` PortGroup only provided `strnlen` for darwin 10
-and older, so it was removed with the cutoff.
 
 ## Adding a cutoff
 
