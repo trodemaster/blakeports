@@ -31,8 +31,8 @@ test them in CI, and submit the update PRs. These are the ports to check when as
 
 Every other port in blakeports is a **personal port**: local-only, or a local override
 or test copy of someone else's port (for example qemu, qemu-cat7, lima, lima-devl,
-netatalk_client, openssh9-client, omlx-app, vault, and the icu/libarchive/libevent/
-libgcrypt/libomp/python314 dependency overrides). Don't track those for upstream
+netatalk_client, openssh9-client, omlx-app, vault; the icu, libevent, libgcrypt,
+libomp and python314 copies are on `port/<name>` branches, not on main). Don't track those for upstream
 updates or submit them to MacPorts unless asked, even if the blakeports copy lists
 `@trodemaster`.
 
@@ -225,6 +225,58 @@ chat.
 The lima drafts follow the same layout; the `lima-devl` skill points here.
 Notes that aren't drafts (`New ports.md`) stay in `Computer/blakeports/`
 itself.
+
+#### Trac tickets
+
+**When to use Trac instead of a PR:** a port fails and its own project has
+already merged a fix that isn't released. We don't backport unreleased upstream
+fixes as patch files. Add the upstream details to the existing ticket, or draft
+a new ticket if there is none. For a change we are submitting ourselves, open a
+PR, not a ticket. A PR can link the ticket of a dependency that doesn't build,
+as the reason a system is untested.
+
+**Look up (no login).** Search first, then read the whole ticket, comments
+included, so a comment only adds what is missing:
+
+```bash
+curl -sS -m 25 -o s.html 'https://trac.macports.org/search?q=<port>+<error+words>&noquickjump=1&ticket=on'
+curl -sS -m 25 -o t.html 'https://trac.macports.org/ticket/<n>'
+```
+
+- In a sandboxed session, list `trac.macports.org` in `allowed_domains`.
+- The site runs a bot check (Anubis). Its page comes back with HTTP 200, so
+  look for "Making sure you're not a bot" in the file before concluding "no
+  results". On 2026-12-25 search and ticket pages came through and `/query`
+  got the check. Don't try to get around it; use the browser below or ask.
+- Search by port name plus a word or two of the error. Results include closed
+  tickets, so check the status.
+
+**Write the comment.** Short facts: the upstream fix (URL, merge date, whether it
+is released), the exact OS and architecture, the compiler, what was tested. No
+blakeports or CI mentions, no patch offers. Trac uses WikiFormatting, not
+Markdown: backticks and bare URLs work, code blocks are `{{{` ... `}}}`. Draft it
+in the vault as `macports <ticket> <description>.md` with `repo: macports (Trac)`
+and `kind: comment` or `ticket`, and get the user's approval.
+
+**Post through the browser** (`safari-browser` skill, Safari Technology Preview):
+
+1. Open the ticket in one tab and let the bot check finish (about 15 s). A 403
+   there is a refusal: tell the user, and retry only if they ask.
+2. The user logs in with **GitHub Login** in that same window, the one marked
+   "This window is controlled by claude-code". Never handle the credentials. Ask
+   them not to press **Stop** there, and don't close the tab.
+3. Before typing, check `list_tabs` and that `#metanav` says "logged in as". A
+   login in a lost tab doesn't carry over to a new one; `screenshot-window`
+   shows which windows really exist.
+4. Reload the ticket, then set `#comment` to the note's current body and
+   dispatch `input` and `change`. No cursor is needed. Change nothing else in
+   `#propertyform`; its `action` stays `leave`.
+5. Click `input[name=submit]` once. **Never resubmit on doubt:** the page can
+   look unchanged for a few seconds, and `#trac-edit-warning` is always in the
+   page, hidden. Fetch the ticket again and look for the new comment in
+   `#changelog`.
+6. Set the note's `status: posted <date> https://trac.macports.org/ticket/<n>#comment:<c>`
+   and leave the tab open unless told otherwise.
 
 #### Commit Message Format (Official MacPorts Guidelines)
 
