@@ -5,6 +5,11 @@
     ]
   },
   "sandbox": {
+    "filesystem": {
+      "allowWrite": [
+        "~/.cache/gh"
+      ]
+    },
     "network": {
       "allowedDomains": [
         "sourceforge.net",
