@@ -24,7 +24,7 @@ checksums           rmd160  f855bf7dfc526780a768b5b7d09c29a4eb3ca6bb \
                     sha256  aad5a9ddb2718e786e5bcf4d4ef1c06b15d827ee0a8d9fb3a716045b932db51a \
                     size    23193479
 
-# release tarballs have no git history, so nrsc5 -v would report "unknown"
+# nrsc5 -v: report the version, not "unknown"
 post-patch {
     reinplace "s|(GIT_COMMIT_HASH \"unknown\")|(GIT_COMMIT_HASH \"${version}\")|" \
         ${worksrcpath}/CMakeLists.txt
@@ -32,9 +32,6 @@ post-patch {
 
 # cc1: error: unrecognized command line option "-std=gnu11"
 compiler.c_standard 2011
-
-configure.args-append \
-                    -DUSE_FAAD2=ON
 
 if {${configure.build_arch} ni [list ppc ppc64]} {
     configure.args-append \
