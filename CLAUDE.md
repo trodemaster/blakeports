@@ -53,75 +53,17 @@ blakeports/
 Keep this list current: add items when work is left for a later session,
 remove them when done. Detail lives in the linked findings.
 
-**Leopard netatalk dependencies** — work through
-[findings/leopard-netatalk-deps-worklist.md](findings/leopard-netatalk-deps-worklist.md)
-one port at a time (reproduce with upstream's Portfile on cleaned 10.5 i386
-and ppc, minimal fix, verify on all builders, write up, draft PR for review).
-Since 2026-12-25 main has no copies of these ports, so the builders use
-upstream's and netatalk may fail on 10.5. Each copy is on its own branch,
-`port/<name>`: icu, libevent, libgcrypt, libomp, python314.
-
-
-- [ ] **icu** — upstream PR [#36312](https://github.com/macports/macports-ports/pull/36312)
-  (icu and icu-devel, `path:share/doc/libgcc/README:libgcc`) closed
-  2026-11-03 after barracuda156 argued the libgcc dependency belongs in
-  whatever implements `macports-libstdc++`, not in each port; opened Trac
-  [#74656](https://trac.macports.org/ticket/74656) for guidance. Kept:
-  branch `port/icu`, test branch `test/icu-libgcc` on origin and the
-  fork branch `devel/icu-libgcc-dep`. Once fixed upstream: delete all
-  three, then cache upstream icu on packages.jibb.tv.
-- [ ] **libomp** — destroot fails on 10.5: `libgomp.1.dylib` is moved but the
-  old openmp-3.8.1 build doesn't make it. No Trac ticket; re-prove on upstream.
-- [ ] **libevent** — next. Trac [#74414](https://trac.macports.org/ticket/74414);
-  blakeports patch guards `#pragma GCC diagnostic` for gcc ≥ 12. Reproduce
-  on 10.5 i386 and ppc first (only ppc seen so far).
-- [ ] **libgcrypt** — widen `gcc-4.2` blacklist to `*gcc-4.2` (llvm-gcc-4.2
-  fails on McEliece asm, i386). No Trac ticket; re-prove on upstream (1.12.5).
-- [ ] **python314** — `_hmac` SIMD blake2 needs `posix_memalign` on 10.5;
-  blakeports presets the `-msse`/`-mavx2` checks to no. Re-prove on
-  upstream (3.14.11); [#73578](https://trac.macports.org/ticket/73578) is
-  closed (`_blake2`).
-
-**Leopard and Snow Leopard, ports synced with upstream** — on 2026-12-25
-libfido2, libtpms, swtpm and nrsc5 went back to upstream's supported systems
-(the local `platforms` cutoffs from `f3e7e7f` and `fb25df2` are gone; libfido2
-differs only in `revision`). Failures seen in October, to re-check and fix
-upstream or ask there whether it wants a cutoff:
-
-- [ ] **libfido2** on 10.5 i386: clang `-Werror` rejects `patch-hid_osx.diff`
-  (returns the address of a local buffer, reads an uninitialized variable).
-  ppc only builds because `patch-werror.diff` hides it.
-- [ ] **libtpms** on 10.5 ppc: gcc `-Werror`, `RunCommand.c:105` "'noreturn'
-  function does return" (`longjmp` isn't marked noreturn in 10.5's headers).
-- [ ] **nrsc5**, **swtpm** dependencies: libusb on 10.5 (Trac
-  [#74242](https://trac.macports.org/ticket/74242); fixed in libusb's main,
-  not in 1.0.30), doxygen on 10.6.
+**Ports maintained in MacPorts** — open items and known details are in each
+port's own `CLAUDE.md` (`net/netatalk`, `audio/nrsc5`, `security/libtpms`,
+`security/libfido2`, `devel/libcbor`, `sysutils/swtpm`, `emulators/previous`,
+`emulators/snowemu`, `textproc/bstring`). Read it before working on the port
+and update it there, not here.
 
 **Behind upstream master** (2026-11-20 check; all carry blakeports
 changes, so syncing is a real update, not a copy):
 
 - [x] **qemu** 11.1.1 → 11.1.3, now upstream verbatim (the local TPM ppi patch is dropped: Lima 2.3.0 passes ppi=off itself)
 - [ ] **vault** 1.21.0 → 2.2.2
-
-**Upstream PRs by others:**
-
-- [ ] **libcbor 0.15.x on hold** (latest 0.15.2, 2026-12-19) — it returns NULL handles for empty
-  arrays/maps/strings and libfido2 1.17.0 rejects them (`set_attstmt({})`
-  → `FIDO_ERR_INVALID_ARGUMENT`, reproduced 2026-11-17; libfido2's own
-  tests still pass). Fix is libfido2 PR [#1018](https://github.com/Yubico/libfido2/pull/1018),
-  merged to its main 2026-11-30 (GitHub shows it closed), not yet in a
-  release (latest is 1.17.0). 0.14.1 has two low-severity advisories fixed
-  in 0.15.1 and 0.15.2 (GHSA-395p-m7q2-jqh7; GHSA-jjp4-73pq-ppx9, not in
-  default builds). 0.14.1 (security only) committed 10392db, built on all 19
-  runners; upstream PR [#36855](https://github.com/macports/macports-ports/pull/36855)
-  merged 2026-11-18 (blakeports matches it). Trac [#74715](https://trac.macports.org/ticket/74715) filed. Bump 0.15 once libfido2
-  releases the fix; that also needs a libfido2 revision bump upstream.
-  Decision 2026-11-29: no patch import; wait for the next libfido2
-  release. Tags run about yearly (1.16.0 2025-05-06, 1.17.0 2026-04-15),
-  so expect 1.18 around March-April 2027. The libfido2 revbump for libcbor 0.14 (upstream
-  PR [#37335](https://github.com/macports/macports-ports/pull/37335))
-  merged 2026-11-30 (upstream is at revision 1; blakeports stays at 0,
-  since it has no revbumps). libfido2 is the only port that uses libcbor.
 
 **netatalk_client on macOS 27 (FSKit)** — on main since 2026-11-24;
 `net/netatalk_client/WORKLIST.md`. Nothing posted upstream without approval.
@@ -487,7 +429,9 @@ Open Source AFP fileserver for Unix-like systems.
 When ready to submit to official macports-ports:
 
 1. **Create branch**: `git checkout -b category/portname-new-port`
-2. **Copy files**: from blakeports to macports-ports
+2. **Copy files**: from blakeports to macports-ports, only `Portfile` and
+   `files/`. Never the port's `CLAUDE.md`; check with
+   `git diff --name-only upstream/master` before pushing
 3. **Run lint**: `port lint category/portname`
 4. **Commit**: following MacPorts commit standards
 5. **Create PR**: with testing checklist

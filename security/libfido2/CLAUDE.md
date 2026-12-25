@@ -15,5 +15,12 @@ how CI missed it.
   -f base_ref=<sha>` (installs libfido2 from the old tree, upgrades libcbor
   from the new one, reports any binary linking a missing library).
 - libcbor 0.15 is on hold for a separate reason (empty arrays and maps come
-  back as NULL, libfido2 1.17.0 rejects them); see the Open Work list in the
-  root `CLAUDE.md`. When it lands it will change the library name again.
+  back as NULL, libfido2 1.17.0 rejects them); see
+  `devel/libcbor/CLAUDE.md`. When it lands it will change the library name again.
+
+## Open
+
+- [ ] 10.5 i386: clang `-Werror` rejects `patch-hid_osx.diff` (returns the
+  address of a local buffer, reads an uninitialized variable). ppc only
+  builds because `patch-werror.diff` hides it. No Trac ticket found
+  2026-12-25.
