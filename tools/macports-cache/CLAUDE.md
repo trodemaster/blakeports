@@ -178,9 +178,8 @@ subports) are never submitted: a cached archive of one would stand in for the Po
 a CI build is meant to test. The denylist is the tree's `PortIndex` (`-x`, default the
 blakeports checkout the script lives in; `cache-ports.sh` runs `portindex` first and
 passes its own). With no `PortIndex` the script refuses to submit anything rather than
-risk publishing blakeports ports. This also covers blakeports overrides of common
-deps (`icu`, `libevent`, `libgcrypt`, `libomp`, `python314`), so those
-always build from source on the legacy VMs.
+risk publishing blakeports ports. This also covers any blakeports override of a common
+dependency, which then always builds from source on the legacy VMs.
 
 ## cache-ports.sh behavior
 

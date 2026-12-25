@@ -128,7 +128,7 @@ toolchain: `cmake-bootstrap → clang-11-bootstrap → libstdcxx_clang_fix`, and
 (`clang++ -stdlib=macports-libstdc++` can't find `<memory>`; the gcc10
 libstdc++ headers live under `libexec/gcc10-bootstrap/` where that driver
 flavour doesn't look). `libomp` in the same chain also hard-fails destroot on
-the libstdc++ branch without the blakeports `lang/libomp` override. Dropping
+the libstdc++ branch without the `lang/libomp` override on branch `port/libomp`. Dropping
 `+pcre` sidesteps the entire chain and git builds in ~10 min on 10.5.
 
 ---
