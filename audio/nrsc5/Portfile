@@ -4,7 +4,7 @@ PortSystem          1.0
 PortGroup           github 1.0
 PortGroup           cmake 1.1
 
-github.setup        theori-io nrsc5 3.3.0 v
+github.setup        theori-io nrsc5 3.3.1 v
 github.tarball_from archive
 
 categories          audio
@@ -20,13 +20,15 @@ description         This program receives NRSC-5 digital radio stations using an
 long_description    {*}${description}. It offers a command-line interface \
                     as well as an API upon which other applications can be built.
 
-checksums           rmd160  c0ad3f1f68ea9aa43419429195dac8dc8429a9a4 \
-                    sha256  99d236779aa9b3d91026b0a24d704a336ffc0c3d9e1054ac1eb8636184f91b6b \
-                    size    23192060
-                                        
-patchfiles          CMakeLists.txt.diff
+checksums           rmd160  f855bf7dfc526780a768b5b7d09c29a4eb3ca6bb \
+                    sha256  aad5a9ddb2718e786e5bcf4d4ef1c06b15d827ee0a8d9fb3a716045b932db51a \
+                    size    23193479
 
-configure.args-append -DGIT_COMMIT_HASH=${version}
+# release tarballs have no git history, so nrsc5 -v would report "unknown"
+post-patch {
+    reinplace "s|(GIT_COMMIT_HASH \"unknown\")|(GIT_COMMIT_HASH \"${version}\")|" \
+        ${worksrcpath}/CMakeLists.txt
+}
 
 # cc1: error: unrecognized command line option "-std=gnu11"
 compiler.c_standard 2011
