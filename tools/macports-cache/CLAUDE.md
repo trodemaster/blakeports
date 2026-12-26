@@ -198,8 +198,13 @@ permitted`: macOS's Network Volumes privacy setting (TCC) denies the runner's
 `externals/node24/bin/node` on sonoma, and denies every write on ventura, even over ssh
 and with sudo. Samba is fine. SIP is on, so a script can't grant it; it would take System
 Settings in each guest plus a `known-good` re-snapshot, or submitting without a guest
-mount. macOS_12 works because it uses AFP; the Lima runners (26, 27) write over SMB
-fine. Found 2026-11-20.
+mount. Found 2026-11-20.
+
+**macOS_12 fails the same way, over AFP** (run 51878310195, 2026-12-25; the workflow still
+offers it). tccd refuses without a prompt because the runner's responsible process there is
+Apple's `/bin/bash`, so there is no Allow button to click. **macOS_27** does prompt, for
+`node`, and the write hangs until someone clicks Allow in the VM window; a rebuild brings
+the prompt back (see lima_mac `CLAUDE.md`). macOS_26 writes over SMB fine.
 
 **Not on macOS_15** either (since 2026-11-20): the official buildbots cover its
 dependencies, so the workflow leaves it out too.

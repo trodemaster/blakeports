@@ -122,11 +122,14 @@ dependents itself failed there: give `base_ref=origin/main`, not `main`.)
 - [ ] `updatemacports` prints the base compiler on every run; not yet seen
   in CI (the user chose not to run it just for this: an unforced run still
   trims leaf ports on 10.5–10.11). Check it in the next real run.
-- [ ] macOS_27: Cache ports run 49697711293 hung in `umount` of the SMB
-  cache share after publishing (cancelled). Left on the VM: the orphaned
-  `cache-ports.sh`, `tee` and `umount`, and the mount
-  `/private/tmp/packages-cache.46074`. Clear them (or reboot the VM) and
-  find out why the unmount hangs on 27.
+- [ ] macOS_27: writing to the SMB cache share waits forever on a "network
+  volume" privacy prompt. Allowed by hand on 2026-12-25 and publishing works,
+  but a VM rebuild brings it back (lima_mac's pre-approval goes to a database
+  macOS 27 no longer reads; see lima_mac `CLAUDE.md`). Make `cache-ports.sh`
+  test a write with a time limit and fail with a clear message, and consider
+  uploading without a mount, which would also cover macOS_12, 13 and 14
+  (macOS refuses their writes outright). macOS_12 has rust 1.101.0 and cargo
+  0.102.0 built from source and unpublished: don't clean it before then.
 - [ ] Port failures seen in those runs (not toolchain related): netatalk_client
   `+fuse` on macOS_13 hangs Apple clang (CLT 14.3.1) in a meson fuse3 check
   (killed after 30 min; its root `port` held the registry lock and blocked
