@@ -63,8 +63,8 @@ and update it there, not here.
 its Trac ticket, is in [findings/broken-dependencies.md](findings/broken-dependencies.md).
 Update it after each Refresh cache run and when a ticket is filed or closed.
 
-- [ ] Tickets still missing: libtpms (10.5 ppc), brotli (10.5 i386),
-  subversion (10.5, 10.6). Confirm first: libgcrypt, python314
+- [ ] Tickets still missing: libtpms (10.5 ppc) and brotli (10.5 i386), both
+  with a candidate fix (branches `test/libtpms`, `test/brotli`). Confirm first: libgcrypt, python314
   and libfido2 on 10.5 i386.
 
 **Behind upstream master** (carries blakeports changes, so syncing is a
