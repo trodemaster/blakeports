@@ -6,8 +6,9 @@
   build. Trac [#74242](https://trac.macports.org/ticket/74242); fixed in
   libusb's main, not released. Wait for the next libusb release.
 - [ ] 10.6: doxygen 1.18.0_1, needed through rtl-sdr, doesn't link
-  (`___cxa_thread_atexit` missing from macports-libcxx; re-checked with
-  clean upstream ports 2026-12-26). nrsc5 itself is not the cause.
+  (`___cxa_thread_atexit` isn't exported by macports-libcxx). Trac
+  [#74872](https://trac.macports.org/ticket/74872), filed 2026-12-26.
+  nrsc5 itself is not the cause.
 
 ## Known
 
