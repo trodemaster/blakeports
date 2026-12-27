@@ -63,7 +63,8 @@ and update it there, not here.
 its Trac ticket, is in [findings/broken-dependencies.md](findings/broken-dependencies.md).
 Update it after each Refresh cache run and when a ticket is filed or closed.
 
-- [ ] brotli (10.5 i386): fix on branch `test/brotli`, PR under review. The
+- [ ] Open PRs for 10.5 i386: libomp #38027, brotli #38028. Once merged,
+  delete `test/libomp`, `port/libomp` and `test/brotli`. The
   libtpms fix (10.5 ppc) waits for its next update. Confirm first: libgcrypt, python314
   and libfido2 on 10.5 i386.
 
