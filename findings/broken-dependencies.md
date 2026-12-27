@@ -14,7 +14,7 @@ port's own problems stay in that port's `CLAUDE.md`.
 
 | Broken port | Systems | Blocks | Failure | Ticket |
 |---|---|---|---|---|
-| libomp 3.8.1 | 10.5 i386 | bstring, libfido2, libtpms, nrsc5 (all through clang-11) | destroot: `libgomp.1.dylib` doesn't exist | [#74871](https://trac.macports.org/ticket/74871), ours, new |
+| libomp 3.8.1 | 10.5 i386 | bstring, libfido2, libtpms, nrsc5 (all through clang-11) | destroot: `libgomp.1.dylib` doesn't exist | [#74871](https://trac.macports.org/ticket/74871), ours, new. Moving that file only for 20.1.6 and later builds on 10.5 i386, 10.13, 10.15, 14, 26 and 27 (2026-12-26, branch `test/libomp`); PR drafted |
 | libevent 2.1.13 | 10.5 ppc and i386 | netatalk | `event.c:1358`: `#pragma GCC diagnostic` inside a function, gcc-4.2 | [#74414](https://trac.macports.org/ticket/74414), new; has a fix in a comment. Reported for ppc only; i386 fails the same way |
 | dbus 1.16.6 | 10.5 i386 (ppc per the ticket) | swtpm (through glib2) | `config-loader-expat.c:227`: same pragma error | [#74836](https://trac.macports.org/ticket/74836), new; reported for ppc only, i386 fails the same way |
 | libusb 1.0.30 | 10.5 ppc and i386 | nrsc5 (through rtl-sdr) | `darwin_usb.c:995`: `kUSBVendorString` | [#74242](https://trac.macports.org/ticket/74242), new; fixed in libusb's main, waiting for a release |
