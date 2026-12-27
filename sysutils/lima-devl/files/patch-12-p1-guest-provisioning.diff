@@ -1,5 +1,5 @@
 diff --git pkg/cidata/cidata.go pkg/cidata/cidata.go
-index 08923ba4..523cbd8f 100644
+index cdee236b..cbec6203 100644
 --- pkg/cidata/cidata.go
 +++ pkg/cidata/cidata.go
 @@ -133,11 +133,21 @@ func templateArgs(ctx context.Context, bootScripts bool, instDir, name string, i
@@ -63,7 +63,7 @@ index 623d2acc..dec2cefa 100644
  
  func (t *TemplateArgs) generateWindowsInitialPassword() error {
 diff --git pkg/driver/vz/vm_darwin.go pkg/driver/vz/vm_darwin.go
-index d08cea5b..aea69798 100644
+index c811f931..ff884ec9 100644
 --- pkg/driver/vz/vm_darwin.go
 +++ pkg/driver/vz/vm_darwin.go
 @@ -129,6 +129,12 @@ func startVM(ctx context.Context, inst *limatype.Instance, sshLocalPort int, onV
@@ -76,10 +76,10 @@ index d08cea5b..aea69798 100644
 +		return nil, nil, nil, err
 +	}
 +
- 	// Register before Start so that the transition to running is not missed.
- 	stateCh := make(chan vz.VirtualMachineState, 8)
- 	stopStateNotify, err := machine.StateChangedNotify(stateCh)
-@@ -137,12 +143,18 @@ func startVM(ctx context.Context, inst *limatype.Instance, sshLocalPort int, onV
+ 	// Register before Start so that no state change is missed.
+ 	// vz drops a notification when the channel is full, so give it some room.
+ 	stateCh := make(chan vz.VirtualMachineState, 16)
+@@ -138,12 +144,18 @@ func startVM(ctx context.Context, inst *limatype.Instance, sshLocalPort int, onV
  		return nil, nil, nil, err
  	}
  
@@ -157,7 +157,7 @@ index 98946b56..527ea111 100644
 +	return []vz.VirtualMachineStartOption{vz.WithGuestProvisioningOptions(opts)}, nil
 +}
 diff --git pkg/driver/vz/vz_driver_darwin.go pkg/driver/vz/vz_driver_darwin.go
-index 4ed732f3..89fc201d 100644
+index 3f3b35f0..bbb98122 100644
 --- pkg/driver/vz/vz_driver_darwin.go
 +++ pkg/driver/vz/vz_driver_darwin.go
 @@ -15,6 +15,8 @@ import (
@@ -282,10 +282,10 @@ index 4ed732f3..89fc201d 100644
  }
  
 diff --git pkg/driver/vz/vz_driver_darwin_test.go pkg/driver/vz/vz_driver_darwin_test.go
-index 4660534f..aadfd03a 100644
+index 1be1f44a..dc7c20c7 100644
 --- pkg/driver/vz/vz_driver_darwin_test.go
 +++ pkg/driver/vz/vz_driver_darwin_test.go
-@@ -126,3 +126,31 @@ osOpts:
+@@ -167,3 +167,31 @@ osOpts:
  		assert.NilError(t, err)
  	})
  }
@@ -711,7 +711,7 @@ index d59bd418..b9eba1b0 100644
 +	}
 +}
 diff --git pkg/guestpatch/macos/macos_darwin.go pkg/guestpatch/macos/macos_darwin.go
-index 4c596734..5e92e8f1 100644
+index f782422a..cd4acef0 100644
 --- pkg/guestpatch/macos/macos_darwin.go
 +++ pkg/guestpatch/macos/macos_darwin.go
 @@ -9,6 +9,8 @@ import (
@@ -835,7 +835,7 @@ index 4c596734..5e92e8f1 100644
  		if err := osutil.Touch(file); err != nil {
  			return nil, fmt.Errorf("failed to touch %#q: %w", file, err)
  		}
-@@ -192,5 +229,40 @@ exec /Volumes/cidata/lima-guestagent fake-cloud-init
+@@ -199,5 +236,40 @@ exec /Volumes/cidata/lima-guestagent fake-cloud-init
  	if err != nil {
  		return nil, fmt.Errorf("failed to patch TCC database: %w", err)
  	}
@@ -877,10 +877,10 @@ index 4c596734..5e92e8f1 100644
 +	return rel, nil
 +}
 diff --git pkg/limatype/filenames/filenames.go pkg/limatype/filenames/filenames.go
-index 3c644745..3bbfa6c8 100644
+index 30cc1f4b..d3004616 100644
 --- pkg/limatype/filenames/filenames.go
 +++ pkg/limatype/filenames/filenames.go
-@@ -74,6 +74,8 @@ const (
+@@ -75,6 +75,8 @@ const (
  	VzGuestOSVersion        = "vz-guest-os-version"       // macOS guests only; restore-image OS version, e.g. "27.0.0"
  	VzGuestOSBuildVersion   = "vz-guest-os-build-version" // macOS guests only; restore-image build, e.g. "26A428"
  	VzAux                   = "vz-aux"                    // macOS guests only
@@ -889,7 +889,7 @@ index 3c644745..3bbfa6c8 100644
  	VzEfi                   = "vz-efi"                    // efi variable store
  	QemuEfiCodeFD           = "qemu-efi-code.fd"          // efi code; not always created
  	AnsibleInventoryYAML    = "ansible-inventory.yaml"
-@@ -127,3 +129,10 @@ var NullifyOnClone = []string{
+@@ -128,3 +130,10 @@ var NullifyOnClone = []string{
  
  // TmpFileSuffixes is the list of the tmp file suffixes.
  var TmpFileSuffixes = []string{".pid", ".sock", ".tmp"}
@@ -901,7 +901,7 @@ index 3c644745..3bbfa6c8 100644
 +// file written there before the first boot would be gone before the agent runs.
 +const GuestProvisioningPasswordPath = "/private/var/tmp/lima-guest-provisioning-password"
 diff --git website/content/en/docs/dev/internals.md website/content/en/docs/dev/internals.md
-index e697bed9..c641d6ee 100644
+index b2808c7b..e2bf4324 100644
 --- website/content/en/docs/dev/internals.md
 +++ website/content/en/docs/dev/internals.md
 @@ -76,6 +76,8 @@ VZ:
@@ -912,12 +912,12 @@ index e697bed9..c641d6ee 100644
 +- `vz-guest-password`: initial password of the user Setup Assistant creates in a macOS 27+ guest
  - `vz-efi`: EFIVariable store file for a VM
  
- Serial:
+ HCS:
 diff --git website/content/en/docs/usage/guests/macos.md website/content/en/docs/usage/guests/macos.md
-index 6f9c8864..e7f28b63 100644
+index c3f4702e..a053bf23 100644
 --- website/content/en/docs/usage/guests/macos.md
 +++ website/content/en/docs/usage/guests/macos.md
-@@ -171,6 +171,32 @@ login is not available while FileVault is on.
+@@ -188,6 +188,32 @@ login is not available while FileVault is on.
  
  **Default:** `false`
  
@@ -948,5 +948,5 @@ index 6f9c8864..e7f28b63 100644
 +setup. If it is interrupted before, delete the instance and create it again.
 +
  ## Caveats
- - No support for turning off the video display.
  - No support for automatic port forwarding.
+   Use `ssh -L` to manually set up port forwarding, or,

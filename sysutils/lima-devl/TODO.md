@@ -1,7 +1,7 @@
 # lima-devl — Upstream PR & Port Tracking
 
 Status of feature patches carried by this port and their upstream submission.
-Patch revs: see `w1_rev` / `b2_rev` / `p1_rev` in the Portfile (B4 is parked, no `b4_rev`).
+Patch revs: see `w1_rev` / `b2_rev` / `a1_rev` / `p1_rev` in the Portfile (B4 is parked, no `b4_rev`).
 
 ## Feature status
 
@@ -13,8 +13,8 @@ Patch revs: see `w1_rev` / `b2_rev` / `p1_rev` in the Portfile (B4 is parked, no
 | M1 (`patch-09`) | ~~macOS 27 fakecloudinit workarounds~~ — **removed from port 2026-10-05** (beta-era; branch `macports/m1-fakecloudinit-macos27` kept in case any SA plist keys are still needed on 27 GA) | dropped |
 | A1 (`patch-08`) | `osOpts.Darwin.autoLogin` (opt-in bool): fakecloudinit writes `/etc/kcpassword` + loginwindow `autoLoginUser` for the user it creates (classic and P1 paths), from the second boot; signalled by an empty `auto-login` cidata file. Upstream issue **#5942 filed 2026-12-03** (PR body drafted, branch `upstream-pr/a1-auto-login` `20e4bcb0` on master `6233e286`, not pushed); independent of vz v4, so it can go upstream before P1. Branch `feat/darwin-auto-login` (one commit on master) | **r2 2026-11-17**: E2E on a stock config (no lima_mac) auto-logs in from the 2nd boot; a password change breaks it (confirmed), docs say so |
 | P1 (`patch-12`) | macOS 27 native guest provisioning, **automatic since r10** (no config): when host and guest are both 27+, Setup Assistant creates the user from `VZMacGuestProvisioningOptions` with a host-generated random password; the guest agent moves the home to `user.home` and sets the user up as for `sysadminctl`. Upstream issue #5516 (refactoring). PR branch `upstream-pr/p1-guest-provisioning` = port branch `macports/p1-port` (Z1 -> B2 -> A1 -> P1; P1 needs B2 for the guest agent's Full Disk Access; patch-12 = its P1 commit); r9 and earlier on `macports/p1-on-z1` | **r11 2026-11-17**: E2E on a stock config (host home mounted, no TCC presets) passes. **r14 2026-11-26**: password kept in `vz-guest-password` so an interrupted first boot can be finished (not guest-tested yet). **2026-12-03: approach posted as a comment on upstream issue #5516** (keeping the `.guest` home is what needs the agent's Full Disk Access; asked whether to open the PR before vz v4 is tagged). **r17 2026-12-06**: the password no longer goes on cidata (world-readable in the guest); the disk patch writes root-owned 0600 `/private/var/tmp/lima-guest-provisioning-password`, the agent `lstat`-checks, reads and deletes it after adopting, cidata has an empty `guest-provisioning` marker. Reply posted on #5516 2026-12-06. Verified on a `make rebuild-27` (runner online, file gone, no password on cidata); commit `23a2e96a` on `macports/p1-port` in lima-devl (local only; no sign-off yet, squash into the P1 feature commit before submitting; until then patch-12 = `p1-port~4..p1-port`). Still needs a tagged vz v4 (Z1); flow in [P1-FLOW.md](P1-FLOW.md) (r17) |
-| Z1 (`patch-11`) | Move to `github.com/Code-Hex/vz/v4` main (`0ec4d9e` since r3 2026-12-02, on lima master `8bbe50df`; was `64cc34b`; pseudo-version, also moves golang.org/x/mod to 0.43.0; r2 2026-11-17 on `fd6cf105`), which has the macOS 27 guest provisioning API (`NewMacGuestProvisioningOptions` / `WithGuestProvisioningOptions`); adapts to v4's channel-taking `StateChangedNotify`. Branch `macports/vz4-upstream` | local only — drop once lima moves to a tagged vz v4 |
-| I1 (`patch-02`) | Lima's macOS guest init script (`lima-macos-init.sh`) waits up to 120 s for `/Volumes/cidata/lima-guestagent` instead of only checking that the mount point exists. Found 2026-11-29: a guest-initiated reboot during the macOS 15 build (`autologin-reboot.sh`) ran the stock script before the cidata ISO was readable, so `fake-cloud-init` and `boot.sh` never ran and `make rebuild-15` failed at `wait_mount`. Same script upstream, so not caused by B2/A1/Z1/P1. Branch `upstream-pr/macos-init-wait-cidata` (one commit on master) | **r1 2026-11-29**: applies in any order with the other patches; guest-tested by the macOS 15 and 27 rebuilds. **Upstream issue #5931 filed 2026-12-02**; Akihiro approved the approach and assigned it 2026-12-03. **PR #5941 opened 2026-12-03** (branch rebased onto master `6233e286`, commit `efd4e8f1`, pushed to trodemaster) |
+| Z1 (`patch-11`) | ~~Move to `github.com/Code-Hex/vz/v4`~~ — **upstream made the same move to v4.0.0 (PR #5962, in v2.3.2)**, patch removed from port 2026-12-27 | done |
+| I1 (`patch-02`) | ~~macOS guest init script waits for `/Volumes/cidata/lima-guestagent`~~ — **merged upstream as PR #5941 (2026-12-04), in v2.3.1**, patch removed from port 2026-12-27 | done |
 | W1 (`patch-03`) | Windows WIM/ESD edition detection (`installationType`); its `Copy-Provision` switch fix was dropped 2026-11-07 (upstream `7cc8a755`) | carried in port; not yet submitted upstream |
 
 `patch-01-g1-thread-pin.diff` merged upstream in PR #5036 and removed from port.
@@ -41,12 +41,10 @@ it. Was disabled in the Portfile the whole time. `upstream-pr/o1-pid-timeout` br
 ```
 patch-Makefile.diff
 patch-usrlocalgo.diff
-patch-02-i1-macos-init-wait-cidata.diff  ← upstream candidate, independent
 patch-03-w1-windows-edition-detection.diff  ← carried in port
-patch-04-v1-guest-os-version.diff    ← "PR 1" precursor, log-only
 patch-06-b2-tcc.diff                 ← upstream candidate (B1 dependency merged)
-patch-11-z1-vz-v4-upstream.diff      ← Code-Hex/vz v4 main, local only
-patch-12-p1-guest-provisioning.diff  ← macOS 27 guest provisioning on Z1, local only
+patch-08-a1-auto-login.diff          ← upstream candidate, stacked on B2 here
+patch-12-p1-guest-provisioning.diff  ← macOS 27 guest provisioning on B2 and A1, local only
 ```
 
 `patch-04-v1-guest-os-version.diff` — the full "PR 1". Branch
@@ -80,6 +78,22 @@ Research: `lima_mac/docs/ipsw-build-manifest.md`.
 git branch is kept, but the patch is **not** in the Portfile's `patchfiles` list (commented out,
 2026-07-11) — see the B4 entry below for why it's parked. `patch-04-g3-screenshot.diff` is gone
 entirely (merged upstream, removed from `files/` and `patchfiles`).
+
+## 2026-12-27: rebase onto lima master `ce60afa1`
+
+Port version 2.3.2-dev.20261224. I1 and Z1 dropped (both upstream now).
+
+- Stack `macports/p1-port` = `bbcf1ca5`: B2 `13665f20` → A1 `f09da824` → `73b97f74` →
+  `51ec18eb` → P1 `82349bd8` → password commit `bbcf1ca5`. Ranges: patch-06 =
+  `origin/master..p1-port~5`, patch-08 = `p1-port~5..~4`, patch-12 = `p1-port~4..p1-port`.
+- W1 `feat/windows-wim-edition-detection` = `9a52a497`, rebased clean (patch-03 changed
+  only in hunk positions).
+- Conflicts: B2 in the docs and `vz_driver_darwin_test.go` (both sides kept); P1 in
+  `vm_darwin.go` (upstream's state channel kept, plus our `startOpts`).
+- Old tips: `backup/*-20261227`. The separate `upstream-pr/*` branches (A1, B2, P1,
+  users-before-mounts) are not rebased yet.
+- Patches apply without fuzz; build, vet and the tests of the touched packages pass. W1's
+  ISO fixture tests pass on its branch only (a `.diff` can't carry the fixtures).
 
 ## Branch topology (as of 2026-07-30, master = e2f8093e)
 
