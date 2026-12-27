@@ -127,7 +127,12 @@ toolchain (`.github/actions/toolchain-report`, `scripts/getsysteminfo`), and
 **Refresh cache workflow** — `refresh-cache.yml`, started by hand; see
 `tools/macports-cache/CLAUDE.md`.
 
-- [ ] First full run (macOS 14 and older, 16 runners), then decide on a schedule.
+- First full run 2026-12-26: all 16 runners green, 7 to 24 minutes each;
+  only the known 10.5 and 10.6 failures.
+- [ ] Decide on a schedule.
+- [ ] `scripts/syncports`: rsync.macports.org was unreachable at times on 4 of
+  16 runners ("No route to host") and failed Mavericks. It retries 3 times,
+  10 s apart; wait longer between tries.
 
 **Runner problems**
 

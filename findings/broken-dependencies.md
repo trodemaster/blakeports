@@ -1,10 +1,9 @@
 # Broken ports that affect the ports we maintain
 
 One row per failure in someone else's port, or in one of ours, that stops a
-maintained port from building on some system. Last checked 2026-12-26: a
-`Refresh cache` run that cleaned 10.5 (i386 and ppc), 10.6, 10.7 and 26 and
-rebuilt everything from upstream's ports, plus the all-runner builds of
-2026-12-25.
+maintained port from building on some system. Last checked 2026-12-26: the
+first full `Refresh cache` run, which cleaned every runner with macOS 14 or
+older and installed everything from upstream's ports. No new failures.
 
 Keep it current: update it after every Refresh cache run, when a ticket is
 filed or closed, and when a listed port gets a new version. Details of one
@@ -47,15 +46,18 @@ systems anyway, so fixing them wouldn't make it build.
 
 ## What builds where
 
-After the clean rebuild on 2026-12-26:
+After the full clean run on 2026-12-26 (26: the test run the same day):
 
 | System | Builds | Fails |
 |---|---|---|
 | 10.5 i386 | libcbor | bstring, libfido2, libtpms, swtpm, netatalk, nrsc5 |
 | 10.5 ppc | bstring, libcbor, libfido2 | libtpms, swtpm, netatalk, nrsc5 |
 | 10.6 | bstring, libcbor, libfido2, libtpms, swtpm, netatalk | nrsc5 |
-| 10.7 | all seven | |
+| 10.7 to 10.15 | all seven | |
+| 11 | all eight (with previous) | |
+| 12, 13, 14 | all nine (with previous and snowemu) | |
 | 26 | all nine (with previous and snowemu) | |
 
-The other runners weren't cleaned in this run. In the 2026-12-25 builds the
-only failures on them were previous on 10.15 and older.
+"Builds" includes ports installed as a binary from the official mirrors, so it
+doesn't prove each one compiles there. previous isn't tried on 10.15 and older
+(it needs SDL3).
