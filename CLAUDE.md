@@ -59,10 +59,9 @@ port's own `CLAUDE.md` (`net/netatalk`, `audio/nrsc5`, `security/libtpms`,
 `emulators/snowemu`, `textproc/bstring`). Read it before working on the port
 and update it there, not here.
 
-**Behind upstream master** (2026-11-20 check; all carry blakeports
-changes, so syncing is a real update, not a copy):
+**Behind upstream master** (carries blakeports changes, so syncing is a
+real update, not a copy):
 
-- [x] **qemu** 11.1.1 → 11.1.3, now upstream verbatim (the local TPM ppi patch is dropped: Lima 2.3.0 passes ppi=off itself)
 - [ ] **vault** 1.21.0 → 2.2.2
 
 **netatalk_client on macOS 27 (FSKit)** — on main since 2026-11-24;
@@ -101,27 +100,23 @@ upstream without the user's review.
   PR. The wrong-owner/mode refusal path is untested and has no unit test.
 - [ ] P1 r17 is green on macOS 26 and 27 (2026-12-06); still to build on
   macOS_15 (umac, started by the user).
-- [ ] Upstream, waiting for replies: issue
+- [ ] Auto-login: AkihiroSuda agreed to the idea on issue
+  [#5942](https://github.com/lima-vm/lima/issues/5942) (2026-12-04). The PR text
+  is drafted in the orac vault (`lima 5942 auto-login PR.md`) and waits for the
+  user's review.
+- [ ] Upstream, waiting for replies (none by 2026-12-26): issue
   [#5953](https://github.com/lima-vm/lima/issues/5953)
   (`suppressFirstLoginSetup` broken on 27) and the password reply on
   [#5516](https://github.com/lima-vm/lima/issues/5516).
 
-**Toolchain reporting** (on main 2026-12-16): every
-build workflow, `Test port`, `Check dependents` and `Cache ports` print the
-port's active toolchain (MacPorts' `use_xcode`, DEVELOPER_DIR,
-`configure.cc` path and version, SDK, MacPorts version). The workflows all
-use one composite action, `.github/actions/toolchain-report` (wraps
-`scripts/getsysteminfo`; `host:` runs it on a legacy VM over ssh, after the
-repo is on the VM); `install-deps` and `cache-ports.sh` print it again per
-port. Verified on branch `test/toolchain-action`, 2026-12-16: all 21 build
-workflows on every runner each supports, Test port on all 19 runners and
-Check dependents on 15/26/27, 235 jobs; every one has the action's report
-for its port, and it matches install-deps' report in every job. (Check
-dependents itself failed there: give `base_ref=origin/main`, not `main`.)
+**Toolchain reporting** — done, on main 2026-12-16, verified on every runner
+2026-12-17: every workflow that builds ports prints the port's active
+toolchain (`.github/actions/toolchain-report`, `scripts/getsysteminfo`), and
+`updatemacports` the compiler base is rebuilt with. (Check dependents: give
+`base_ref=origin/main`, not `main`.)
 
-- [ ] `updatemacports` prints the base compiler on every run; not yet seen
-  in CI (the user chose not to run it just for this: an unforced run still
-  trims leaf ports on 10.5–10.11). Check it in the next real run.
+**Runner problems**
+
 - [ ] macOS_27: writing to the SMB cache share waits forever on a "network
   volume" privacy prompt. Allowed by hand on 2026-12-25 and publishing works,
   but a VM rebuild brings it back (lima_mac's pre-approval goes to a database
@@ -130,7 +125,7 @@ dependents itself failed there: give `base_ref=origin/main`, not `main`.)
   uploading without a mount, which would also cover macOS_12, 13 and 14
   (macOS refuses their writes outright). macOS_12 has rust 1.101.0 and cargo
   0.102.0 built from source and unpublished: don't clean it before then.
-- [ ] Port failures seen in those runs (not toolchain related): netatalk_client
+- [ ] Port failures seen in the December toolchain runs (not toolchain related): netatalk_client
   `+fuse` on macOS_13 hangs Apple clang (CLT 14.3.1) in a meson fuse3 check
   (killed after 30 min; its root `port` held the registry lock and blocked
   the runner); ekctl's `swift test` has 5 failures on 15/26/27; previous on
@@ -143,6 +138,16 @@ dependents itself failed there: give `base_ref=origin/main`, not `main`.)
 
 **Infrastructure reminders:**
 
+- [ ] far-star ghrunnerd doesn't clear a stale `.runner_migrated` in the
+  guest: on 2026-12-17 `runner_up macos-27` dropped the GitHub
+  registration, then `config.sh` refused ("already configured"). Moved
+  aside by hand (`/opt/actions-runner/.runner_migrated.stale-20261217`).
+  The fix is the uncommitted `guest.go` cleanup on darkstar (below);
+  commit it and update far-star's binary.
+- far-star `config/distfiles-cache` (the curl bootstrap distfiles the
+  Update MacPorts workflow needs for leopard-ppc) was missing; copied from
+  darkstar's on 2026-12-17. Refresh it with darkstar's
+  `host/cache-distfiles-from-vm.sh` when that one is refreshed.
 - [ ] Back up the packages.jibb.tv signing key,
   darkstar `/var/lib/macports-packages/key/.signify.key`.
 - [ ] umac ghrunnerd: pull actions_runners `cc706bd` (launchd
