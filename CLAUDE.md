@@ -115,16 +115,12 @@ toolchain (`.github/actions/toolchain-report`, `scripts/getsysteminfo`), and
 `updatemacports` the compiler base is rebuilt with. (Check dependents: give
 `base_ref=origin/main`, not `main`.)
 
+**Refresh cache workflow** — not written yet. Build every maintained port on
+every runner, publish, clean, build again, publish. Design goes to the user
+before main; manual runs first, a schedule later.
+
 **Runner problems**
 
-- [ ] macOS_27: writing to the SMB cache share waits forever on a "network
-  volume" privacy prompt. Allowed by hand on 2026-12-25 and publishing works,
-  but a VM rebuild brings it back (lima_mac's pre-approval goes to a database
-  macOS 27 no longer reads; see lima_mac `CLAUDE.md`). Make `cache-ports.sh`
-  test a write with a time limit and fail with a clear message, and consider
-  uploading without a mount, which would also cover macOS_12, 13 and 14
-  (macOS refuses their writes outright). macOS_12 has rust 1.101.0 and cargo
-  0.102.0 built from source and unpublished: don't clean it before then.
 - [ ] Port failures seen in the December toolchain runs (not toolchain related): netatalk_client
   `+fuse` on macOS_13 hangs Apple clang (CLT 14.3.1) in a meson fuse3 check
   (killed after 30 min; its root `port` held the registry lock and blocked
@@ -142,8 +138,8 @@ toolchain (`.github/actions/toolchain-report`, `scripts/getsysteminfo`), and
   guest: on 2026-12-17 `runner_up macos-27` dropped the GitHub
   registration, then `config.sh` refused ("already configured"). Moved
   aside by hand (`/opt/actions-runner/.runner_migrated.stale-20261217`).
-  The fix is the uncommitted `guest.go` cleanup on darkstar (below);
-  commit it and update far-star's binary.
+  The fix is the `guest.go` cleanup, committed on darkstar since; update
+  far-star's binary.
 - far-star `config/distfiles-cache` (the curl bootstrap distfiles the
   Update MacPorts workflow needs for leopard-ppc) was missing; copied from
   darkstar's on 2026-12-17. Refresh it with darkstar's
@@ -155,12 +151,8 @@ toolchain (`.github/actions/toolchain-report`, `scripts/getsysteminfo`), and
   `~/Library/LaunchAgents` and reload the agent, then restart macos-15
   through ghrunnerd. Check with `ps -M` (31T, not 20T/4T); see
   machine-cfg `kb/LAUNCHD_PROCESS_TYPE.md`.
-- [ ] darkstar actions_runners: 8 commits ahead of origin, unpushed (the
-  10.12–14 runner work plus `8a7bcf4`, the in-VM snapshot runner
-  description, installed 2026-11-07). Uncommitted `ghrunnerd/internal/ops/guest.go`
-  (stale LaunchAgent and `*_migrated` cleanup, already in the running
-  binary) and `darkstar/vm/setupmodernmac`; untracked `darkstar/vm/vnc-screenshot`.
-  Commit and push.
+- [ ] darkstar actions_runners: untracked `darkstar/vm/vnc-screenshot`; commit it
+  or drop it. (The rest was pushed; checked 2026-12-26.)
 
 ## Scripts Reference
 

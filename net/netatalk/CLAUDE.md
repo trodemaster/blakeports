@@ -21,7 +21,8 @@ upstream's and netatalk may fail on 10.5. Each copy is on its own branch,
   fork branch `devel/icu-libgcc-dep`. Once fixed upstream: delete all
   three, then cache upstream icu on packages.jibb.tv.
 - [ ] **libomp** — destroot fails on 10.5: `libgomp.1.dylib` is moved but the
-  old openmp-3.8.1 build doesn't make it. No Trac ticket; re-prove on upstream.
+  old openmp-3.8.1 build doesn't make it. Trac
+  [#74871](https://trac.macports.org/ticket/74871), filed 2026-12-26.
 - [ ] **libevent** — next. Trac [#74414](https://trac.macports.org/ticket/74414);
   blakeports patch guards `#pragma GCC diagnostic` for gcc ≥ 12. Reproduce
   on 10.5 i386 and ppc first (only ppc seen so far).
