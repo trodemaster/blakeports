@@ -24,8 +24,8 @@ upstream's and netatalk may fail on 10.5. Each copy is on its own branch,
   old openmp-3.8.1 build doesn't make it. Trac
   [#74871](https://trac.macports.org/ticket/74871), filed 2026-12-26.
 - [ ] **libevent** — next. Trac [#74414](https://trac.macports.org/ticket/74414);
-  blakeports patch guards `#pragma GCC diagnostic` for gcc ≥ 12. Reproduce
-  on 10.5 i386 and ppc first (only ppc seen so far).
+  blakeports patch guards `#pragma GCC diagnostic` for gcc ≥ 12. Reproduced
+  with upstream's port on 10.5 i386 and ppc 2026-12-26.
 - [ ] **libgcrypt** — widen `gcc-4.2` blacklist to `*gcc-4.2` (llvm-gcc-4.2
   fails on McEliece asm, i386). No Trac ticket; re-prove on upstream (1.12.5).
 - [ ] **python314** — `_hmac` SIMD blake2 needs `posix_memalign` on 10.5;

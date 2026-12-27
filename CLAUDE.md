@@ -59,6 +59,14 @@ port's own `CLAUDE.md` (`net/netatalk`, `audio/nrsc5`, `security/libtpms`,
 `emulators/snowemu`, `textproc/bstring`). Read it before working on the port
 and update it there, not here.
 
+**Broken dependencies** — every broken port that blocks one we maintain, with
+its Trac ticket, is in [findings/broken-dependencies.md](findings/broken-dependencies.md).
+Update it after each Refresh cache run and when a ticket is filed or closed.
+
+- [ ] Tickets still missing: libtpms (10.5 ppc), brotli (10.5 i386),
+  subversion (10.5, 10.6). Confirm first: libgcrypt, python314
+  and libfido2 on 10.5 i386.
+
 **Behind upstream master** (carries blakeports changes, so syncing is a
 real update, not a copy):
 

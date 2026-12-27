@@ -4,7 +4,7 @@
 
 - [ ] 10.5 ppc: gcc `-Werror`, `tpm2/RunCommand.c:105` "'noreturn' function
   does return" (`longjmp` isn't marked noreturn in 10.5's headers). No Trac
-  ticket found 2026-12-25. 10.5 i386 builds.
+  ticket (checked 2026-12-26). 10.5 i386 builds.
 
 ## Known
 
