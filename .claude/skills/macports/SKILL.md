@@ -201,22 +201,23 @@ chat.
 - One note per PR or issue, flat, in `~/orac/Computer/blakeports/open/`
   (capital C): `<project> <number> <description>.md`, e.g.
   `netatalk-client 386 FSKit backend.md`. Before it is filed there is no
-  number (`netatalk-client getstatus host port.md`); add it once filed.
+  number (`netatalk-client getstatus host port.md`).
 - A second message for the same item gets its own note with the kind
   added: `lima 5528 guest os version issue.md`,
   `lima 5098 screenshot PR review.md`, `<...> reply 2026-12-01.md`.
 - Frontmatter holds what is not posted: `repo`, `kind` (issue, comment, PR,
   ticket), `title`, `target` (URL being answered), `status` (draft,
-  approved, posted <date> <URL>), `checked` (date and upstream commit). The
+  approved, held <date> and why), `checked` (date and upstream commit). The
   body is exactly the text to paste.
 - Write with the Read/Write/Edit tools (the vault's convention). The user
   edits these notes, so read the note again before changing it, and post
   the note's current body, not an earlier copy from the conversation.
-- Posting still needs the user's explicit approval of that note. Afterwards,
-  set `status: posted <date> <URL>`.
-- Once the issue or PR is closed or merged, move its notes from `open/` to
-  `Computer/blakeports/resolved/`. Check the state with `gh issue view` /
-  `gh pr view` when tidying.
+- Posting still needs the user's explicit approval of that note.
+- **Delete the note once it is posted.** Confirm the post is live, record its
+  URL where the work is tracked (the port's `CLAUDE.md`,
+  `findings/broken-dependencies.md` or Open Work), then remove the note. The
+  vault keeps no posted copies and no archive folder; `open/` holds only
+  what is not posted yet.
 - Links in the drafts follow the commit message rule below: a link to
   another GitHub repo's issue or PR adds an entry to its timeline once
   posted, so name such issues in words where the user wants no activity
@@ -275,8 +276,8 @@ and `kind: comment` or `ticket`, and get the user's approval.
    look unchanged for a few seconds, and `#trac-edit-warning` is always in the
    page, hidden. Fetch the ticket again and look for the new comment in
    `#changelog`.
-6. Set the note's `status: posted <date> https://trac.macports.org/ticket/<n>#comment:<c>`
-   and leave the tab open unless told otherwise.
+6. Record `https://trac.macports.org/ticket/<n>#comment:<c>` where the work is
+   tracked, delete the note, and leave the tab open unless told otherwise.
 
 #### Commit Message Format (Official MacPorts Guidelines)
 
