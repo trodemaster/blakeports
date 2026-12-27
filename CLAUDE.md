@@ -97,7 +97,10 @@ real update, not a copy):
 - [ ] 2026-11-18: posted far-star numbers (Fastly first fetch ~4 MB/s,
   fcix ~22, second fetch ~18; ping ranks Fastly first). 2026-11-19:
   saagarjha confirmed the same (uses fcix for a year); posted the
-  `preferred_hosts mirror.fcix.net` workaround. Waiting on ryandesign. Runner data from `Fetch speed` runs 44440298079 and
+  `preferred_hosts mirror.fcix.net` workaround. By 2026-11-29 (checked 2026-12-27):
+  Fastly blames the 1-day `Surrogate-Control`, jmroot says that doesn't match
+  Fastly's docs, and nobody has said the setting was changed. Nothing is asked
+  of us. Runner data from `Fetch speed` runs 44440298079 and
   44453169662; findings/ write-up not done.
 
 **lima-devl (macOS guests)** — per-patch detail in

@@ -540,6 +540,31 @@ applied hunks, then re-run `port patch`.
 patchfiles          patch-name.diff
 ```
 
+**A patch that only some systems need goes in a conditional.** Committers ask
+for this even when the patch is harmless elsewhere (reneeotten on brotli
+#38028: "Please patch only when/where needed in a conditional"). Test for the
+actual cause, not a stand-in for it:
+
+```tcl
+# compiler lacks something: gcc-4.2, apple-gcc-4.2 and llvm-gcc-4.2
+# (as in zlib, libffi, xxhash)
+if {[string match *gcc-4.* ${configure.compiler}]} {
+    patchfiles-append patch-name.diff
+}
+
+# the OS or its SDK lacks something
+if {${os.platform} eq "darwin" && ${os.major} < 10} {
+    patchfiles-append patch-name.diff
+}
+```
+
+- Put it after any `compiler.*` lines and PortGroups that affect the compiler
+  choice.
+- Test a system that gets the patch and one that doesn't, and check in the
+  logs that each did what you expected.
+- Leave a patch unconditional only when every system needs it, or when it is
+  the fix the port's own project uses.
+
 **MacPorts approach**: Use system libraries in place, avoid bundling.
 
 ## Port Command Usage
