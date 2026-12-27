@@ -127,7 +127,7 @@ toolchain (`.github/actions/toolchain-report`, `scripts/getsysteminfo`), and
 **Refresh cache workflow** — `refresh-cache.yml`, started by hand; see
 `tools/macports-cache/CLAUDE.md`.
 
-- [ ] First full run (all runners but macOS_15), then decide on a schedule.
+- [ ] First full run (macOS 14 and older, 16 runners), then decide on a schedule.
 
 **Runner problems**
 

@@ -238,13 +238,14 @@ clean start and publishes the dependencies, so runners and cache match upstream.
 `scripts/cleanupmacports`, then `cache-ports.sh` with `FORCE_SYNC=1`.
 
 ```bash
-gh workflow run refresh-cache.yml                                    # all but macOS_15, all ports
+gh workflow run refresh-cache.yml                                    # macOS 14 and older, all ports
 gh workflow run refresh-cache.yml -f runners="lion leopard"          # some runners
 gh workflow run refresh-cache.yml -f runners=lion -f ports=nrsc5 -f clean=false
 ```
 
 - **It uninstalls everything but curl and git** on the runners it's given (`clean=false`
   skips that). Don't start it while a runner holds a test build you still need.
+- macOS 14 and older only (16 runners); 15, 26 and 27 are left out on purpose.
 - Started by hand for now; a schedule comes later.
 - The runner table in the workflow lists each runner's extra ports and known failures. A
   known failure doesn't fail the job, and one that builds reports

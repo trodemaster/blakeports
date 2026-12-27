@@ -1,8 +1,9 @@
 name: Refresh cache
 
-# Build every port we maintain in MacPorts from a clean start on each runner,
-# and publish the dependencies that had to be compiled to packages.jibb.tv, so
-# later CI builds install them as binaries. On each runner:
+# Build every port we maintain in MacPorts from a clean start on each runner
+# with macOS 14 or older, and publish the dependencies that had to be compiled
+# to packages.jibb.tv, so later CI builds install them as binaries. On each
+# runner:
 #
 #   1. publish what is already installed. If that fails the job stops here,
 #      so cleaning can't lose something that took hours to build.
@@ -21,7 +22,7 @@ on:
   workflow_dispatch:
     inputs:
       runners:
-        description: 'Runners, space-separated, or "all"'
+        description: 'Runners (macOS 14 and older), space-separated, or "all"'
         required: true
         default: 'all'
         type: string
@@ -55,8 +56,8 @@ jobs:
           # runner | extra ports it supports | known failures.
           # previous needs SDL3 (macOS 11+), snowemu macOS 12+. The reasons for
           # the failures are in findings/broken-dependencies.md; drop a port
-          # here once its result is "built-was-known-failure". macOS_15 has no
-          # entry: the official buildbots cover its dependencies.
+          # here once its result is "built-was-known-failure". macOS 14 and
+          # older only: 15, 26 and 27 are left out on purpose.
           table=$(cat <<TABLE
           leopard-ppc||libtpms swtpm netatalk nrsc5
           leopard||bstring libfido2 libtpms swtpm netatalk nrsc5
@@ -74,8 +75,6 @@ jobs:
           macOS_12|previous snowemu|
           macOS_13|previous snowemu|
           macOS_14|previous snowemu|
-          macOS_26|previous snowemu|
-          macOS_27|previous snowemu|
           TABLE
           )
           known_names=$(cut -d'|' -f1 <<<"$table")
