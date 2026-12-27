@@ -547,12 +547,13 @@ actual cause, not a stand-in for it:
 
 ```tcl
 # compiler lacks something: gcc-4.2, apple-gcc-4.2 and llvm-gcc-4.2
-# (as in zlib, libffi, xxhash)
+# (patches: upower by ryandesign, xxhash; flags: zlib by jmroot)
 if {[string match *gcc-4.* ${configure.compiler}]} {
     patchfiles-append patch-name.diff
 }
 
-# the OS or its SDK lacks something
+# the OS or its SDK lacks something; the most common form by far, and the one
+# jmroot uses for patches (python31x, glfw, libjxl)
 if {${os.platform} eq "darwin" && ${os.major} < 10} {
     patchfiles-append patch-name.diff
 }
