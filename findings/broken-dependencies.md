@@ -30,7 +30,7 @@ the port field) and by error text.
 
 | Broken port | Systems | Blocks | Failure | Proven on the current version? |
 |---|---|---|---|---|
-| libtpms 0.10.3 (ours) | 10.5 ppc | libtpms, swtpm | `tpm2/RunCommand.c:105`: "'noreturn' function does return", `-Werror` | Yes, 2026-12-26 |
+| libtpms 0.10.3 (ours) | 10.5 ppc | libtpms, swtpm | `tpm2/RunCommand.c:105`: "'noreturn' function does return", `-Werror` | Yes, 2026-12-26. Patching `-Werror` out of `configure.ac` builds on 10.5 ppc and 10.6 to 27 (branch `test/libtpms`); PR drafted |
 | brotli 1.2.1 | 10.5 i386 | swtpm | `c/enc/matching_tag_mask.h:12`: `immintrin.h` not found, gcc-4.2 | Yes, 2026-12-26. Including `emmintrin.h` instead builds on 10.5 i386, 10.7, 15 and 27 (branch `test/brotli`); PR drafted |
 | subversion 1.15.0 | 10.5 ppc and i386, 10.6 | previous (its fetch) | `macos_keychain.c:467`: `errSecSuccess`, `kSecClass` and others undeclared | Yes, 2026-12-25. No ticket needed for us: previous will require macOS 11 from its next update |
 | libfido2 1.17.0 (ours) | 10.5 i386 | libfido2 | clang `-Werror` rejects `patch-hid_osx.diff` | Not reached now: libomp fails first |
