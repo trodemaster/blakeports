@@ -16,6 +16,8 @@
 # Usage:
 #   ./cache-ports.sh "netatalk, curl +ssl -http2, libcbor"
 #   (port specs are comma-separated; each may carry variants)
+#   ./cache-ports.sh --publish-only
+#   (build nothing, publish what is already installed)
 #
 # Environment:
 #   PACKAGES_UPLOAD_URL  cache to upload to over HTTP (default on macOS 12 and
@@ -27,6 +29,10 @@
 #   PORTS_TREE        local ports tree to portindex first (default: the blakeports
 #                     checkout this script lives in)
 #   PUBLISH_INTERVAL  seconds between submits during a build (default 60)
+#   KNOWN_FAILURES    space-separated ports expected to fail on this machine;
+#                     one that does isn't counted as a failure
+#   FORCE_SYNC        1: sync the official ports tree even if it is recent, and
+#                     stop if that fails
 #
 # Prints one "CACHE-RESULT <status> <minutes> <spec>" line per port at the end,
 # and exits non-zero if any port failed. Dependencies: bash 3.2, mount_afp or
@@ -58,8 +64,10 @@ MNT="$(cd /tmp && pwd -P)/packages-cache.$$"
 
 die() { echo "error: $*" >&2; exit 1; }
 
+PUBLISH_ONLY=0
+if [ "${1:-}" = "--publish-only" ]; then PUBLISH_ONLY=1; shift; fi
 SPECS="$*"
-[ -n "$(echo "$SPECS" | tr -d ' ,')" ] || die "usage: $0 \"port [+variants], port ...\""
+[ "$PUBLISH_ONLY" -eq 1 ] || [ -n "$(echo "$SPECS" | tr -d ' ,')" ] || die "usage: $0 \"port [+variants], port ...\""
 
 is_mounted() { mount | grep -q " on $MNT "; }
 
@@ -209,9 +217,18 @@ if [ -d "$PORTS_TREE" ]; then
     echo "::endgroup::"
 fi
 
+if [ "$PUBLISH_ONLY" -eq 1 ]; then
+    publish || die "publishing failed"
+    exit 0
+fi
+
 if [ -x "$PORTS_TREE/scripts/syncports" ]; then
     echo "::group::Sync the official ports tree"
-    "$PORTS_TREE/scripts/syncports"
+    if [ "${FORCE_SYNC:-0}" = 1 ]; then
+        "$PORTS_TREE/scripts/syncports" --force || die "ports tree sync failed"
+    else
+        "$PORTS_TREE/scripts/syncports"
+    fi
     echo "::endgroup::"
 fi
 
@@ -253,8 +270,13 @@ for spec in $SPECS; do
         bash "$PORTS_TREE/scripts/getsysteminfo" ${pdir:+"$pdir"} </dev/null 2>&1 >/dev/null | \
             sed -n '/^Operating System/,/^  SDK:/p'
     fi
+    known=0
+    case " ${KNOWN_FAILURES:-} " in *" ${spec%% *} "*) known=1 ;; esac
     if [ $rc -eq 0 ]; then
         status="built"
+        [ $known -eq 0 ] || status="built-was-known-failure"
+    elif [ $known -eq 1 ]; then
+        status="known-failure"
     else
         status="FAILED"
         FAILED=$((FAILED + 1))

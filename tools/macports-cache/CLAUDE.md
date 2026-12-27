@@ -83,7 +83,7 @@ tools/macports-cache/
 ├── CLAUDE.md                 This file
 └── scripts/
     ├── submit-archive.sh     Run on build machines to push archives to cache
-    ├── cache-ports.sh        Build ports and publish as they finish ("Cache ports" workflow)
+    ├── cache-ports.sh        Build ports and publish as they finish ("Cache ports" and "Refresh cache" workflows)
     ├── on-mirror.sh          Does an official mirror already serve this archive?
     ├── prune-cache.sh        Delete archives the cache no longer needs ("Prune cache" workflow)
     └── setup-client.sh       Run on client machines to configure MacPorts
@@ -229,6 +229,31 @@ dependencies, so the workflow leaves it out.
 The install's output goes to a log (followed on stdout with `tail -f`); if it failed with
 "X cannot be built while Y is active" (gcc vs libunwind-headers on Leopard), it deactivates
 Y, retries up to 3 times, and reactivates Y afterwards, as `scripts/install-deps` does.
+
+## Refresh cache workflow
+
+`.github/workflows/refresh-cache.yml` rebuilds every port we maintain in MacPorts from a
+clean start and publishes the dependencies, so runners and cache match upstream. Per runner:
+`cache-ports.sh --publish-only` (saves what is installed; the job stops if it fails),
+`scripts/cleanupmacports`, then `cache-ports.sh` with `FORCE_SYNC=1`.
+
+```bash
+gh workflow run refresh-cache.yml                                    # all but macOS_15, all ports
+gh workflow run refresh-cache.yml -f runners="lion leopard"          # some runners
+gh workflow run refresh-cache.yml -f runners=lion -f ports=nrsc5 -f clean=false
+```
+
+- **It uninstalls everything but curl and git** on the runners it's given (`clean=false`
+  skips that). Don't start it while a runner holds a test build you still need.
+- Started by hand for now; a schedule comes later.
+- The runner table in the workflow lists each runner's extra ports and known failures. A
+  known failure doesn't fail the job, and one that builds reports
+  `built-was-known-failure`: take it off the list. Keep the list in step with
+  `findings/broken-dependencies.md`.
+- A port built from a changed Portfile (a test of an open PR) is refused by the recipe
+  check, which is reported but doesn't fail the job.
+- Tested 2026-12-26 on lion, snowleopard and macOS_26 without cleaning, then on those,
+  leopard and leopard-ppc with cleaning.
 
 ## Keeping the cache lean
 

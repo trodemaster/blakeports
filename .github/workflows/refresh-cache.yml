@@ -1,0 +1,192 @@
+name: Refresh cache
+
+# Build every port we maintain in MacPorts from a clean start on each runner,
+# and publish the dependencies that had to be compiled to packages.jibb.tv, so
+# later CI builds install them as binaries. On each runner:
+#
+#   1. publish what is already installed. If that fails the job stops here,
+#      so cleaning can't lose something that took hours to build.
+#   2. clean: uninstall everything but curl and git (scripts/cleanupmacports).
+#   3. sync the official ports tree and build the ports, publishing each
+#      dependency within about a minute of it being built (cache-ports.sh).
+#
+# Never published: ports in the blakeports tree (submit-archive.sh), and
+# anything not built from an upstream Portfile (the cache refuses it). A port
+# that fails doesn't stop the others. The job fails on a failure that isn't
+# listed as known below, or if publishing fails.
+#
+# See tools/macports-cache/CLAUDE.md.
+
+on:
+  workflow_dispatch:
+    inputs:
+      runners:
+        description: 'Runners, space-separated, or "all"'
+        required: true
+        default: 'all'
+        type: string
+      ports:
+        description: 'Ports, space-separated (default: all we maintain that the runner supports)'
+        required: false
+        default: ''
+        type: string
+      clean:
+        description: 'Uninstall everything but curl and git first'
+        required: false
+        default: true
+        type: boolean
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  setup-matrix:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.set-matrix.outputs.matrix }}
+    steps:
+      - id: set-matrix
+        env:
+          RUNNERS: ${{ inputs.runners }}
+          PORTS: ${{ inputs.ports }}
+        run: |
+          base="bstring libcbor libfido2 libtpms swtpm netatalk nrsc5"
+          # runner | extra ports it supports | known failures.
+          # previous needs SDL3 (macOS 11+), snowemu macOS 12+. The reasons for
+          # the failures are in findings/broken-dependencies.md; drop a port
+          # here once its result is "built-was-known-failure". macOS_15 has no
+          # entry: the official buildbots cover its dependencies.
+          table=$(cat <<TABLE
+          leopard-ppc||libtpms swtpm netatalk nrsc5
+          leopard||bstring libfido2 libtpms swtpm netatalk nrsc5
+          snowleopard||nrsc5
+          lion||
+          mountainlion||
+          mavericks||
+          yosemite||
+          elcapitan||
+          sierra||
+          highsierra||
+          mojave||
+          catalina||
+          bigsur|previous|
+          macOS_12|previous snowemu|
+          macOS_13|previous snowemu|
+          macOS_14|previous snowemu|
+          macOS_26|previous snowemu|
+          macOS_27|previous snowemu|
+          TABLE
+          )
+          known_names=$(cut -d'|' -f1 <<<"$table")
+          for r in $RUNNERS; do
+            [ "$r" = all ] || grep -qxF -- "$r" <<<"$known_names" || { echo "::error::unknown runner '$r'"; exit 1; }
+          done
+          matrix=$(jq -Rnc --arg want "$RUNNERS" --arg ports "$PORTS" --arg base "$base" '
+            ($want | split(" ")) as $w |
+            [inputs | split("|") | {runner: .[0], extra: .[1], known: .[2]}
+             | .runner as $r
+             | select(($w | index($r)) or ($w | index("all")))
+             | {runner, known, modern: (.runner | startswith("macOS_")),
+                ports: ((if $ports != "" then $ports else "\($base) \(.extra)" end)
+                        | split(" ") | map(select(. != "")) | join(", "))}]
+            | {include: .}' <<<"$table")
+          jq . <<<"$matrix"
+          [ "$(jq '.include | length' <<<"$matrix")" -gt 0 ] || { echo "::error::no runners selected"; exit 1; }
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
+  refresh:
+    needs: setup-matrix
+    name: refresh (${{ matrix.runner }})
+    runs-on: [self-hosted, "${{ matrix.runner }}"]
+    timeout-minutes: 2880
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.setup-matrix.outputs.matrix) }}
+    # Shared with Cache ports: never two of these on one runner.
+    concurrency:
+      group: cache-ports-${{ matrix.runner }}
+      cancel-in-progress: false
+    env:
+      PORTS: ${{ matrix.ports }}
+      KNOWN_FAILURES: ${{ matrix.known }}
+      FORCE_SYNC: '1'
+      SCRIPTS: tools/macports-cache/scripts
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Setup MacPorts
+        if: matrix.modern
+        run: |
+          sw_vers; uname -m; /opt/local/bin/port version
+          ./scripts/installmacports
+
+      - name: Copy ports tree to VM
+        if: ${{ !matrix.modern }}
+        run: |
+          ssh legacyvm 'sw_vers; uname -m; /opt/local/bin/port version'
+          tar cf - --exclude=.git . | ssh legacyvm '
+            set -e
+            rm -rf ~/code/blakeports.new
+            mkdir -p ~/code/blakeports.new
+            tar xf - -C ~/code/blakeports.new
+            rm -rf ~/code/blakeports
+            mv ~/code/blakeports.new ~/code/blakeports
+          '
+
+      - name: Publish what is installed
+        env:
+          CACHE_UPLOAD_TOKEN: ${{ matrix.modern && secrets.CACHE_UPLOAD_TOKEN || '' }}
+        run: |
+          if [ "${{ matrix.modern }}" = true ]; then
+            "$SCRIPTS/cache-ports.sh" --publish-only
+          else
+            ssh legacyvm "~/code/blakeports/$SCRIPTS/cache-ports.sh --publish-only"
+          fi
+
+      - name: Clean
+        if: inputs.clean
+        run: |
+          if [ "${{ matrix.modern }}" = true ]; then
+            ./scripts/cleanupmacports
+          else
+            ssh legacyvm 'bash -s' < scripts/cleanupmacports
+          fi
+
+      - name: Build and publish
+        env:
+          CACHE_UPLOAD_TOKEN: ${{ matrix.modern && secrets.CACHE_UPLOAD_TOKEN || '' }}
+        run: |
+          set -o pipefail
+          if [ "${{ matrix.modern }}" = true ]; then
+            "$SCRIPTS/cache-ports.sh" "$PORTS" 2>&1 | tee refresh.log
+          else
+            printf -v cmd 'KNOWN_FAILURES=%q FORCE_SYNC=1 ~/code/blakeports/%s/cache-ports.sh %q' \
+              "$KNOWN_FAILURES" "$SCRIPTS" "$PORTS"
+            ssh legacyvm "$cmd" 2>&1 | tee refresh.log
+          fi
+
+      - name: Summary
+        if: always()
+        run: |
+          set +e +o pipefail  # a grep without matches is fine here
+          {
+            echo "## ${{ matrix.runner }}"
+            echo ""
+            echo "| Port | Result | Time |"
+            echo "|---|---|---|"
+            grep '^CACHE-RESULT ' refresh.log 2>/dev/null | while read -r _ status mins spec; do
+              echo "| \`${spec}\` | ${status} | ${mins} |"
+            done
+            echo ""
+            n=$(grep -c '^submit: ' refresh.log 2>/dev/null)
+            echo "Published during the build: ${n:-0}"
+            echo ""
+            grep '^submit: ' refresh.log 2>/dev/null | sed 's/^submit: \(.*\)/- `\1`/'
+            grep -h 'refused:' refresh.log 2>/dev/null | sed 's/^/- /'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove the blakeports copy
+        if: ${{ always() && !matrix.modern }}
+        run: ssh legacyvm 'rm -rf ~/code/blakeports ~/code/blakeports.new' || true
