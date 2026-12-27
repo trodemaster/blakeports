@@ -107,11 +107,15 @@ real update, not a copy):
 [sysutils/lima-devl/TODO.md](sysutils/lima-devl/TODO.md). Nothing goes
 upstream without the user's review.
 
-- [ ] P1 password commit `23a2e96a` (`macports/p1-port`, local only): needs
+- [ ] P1 password commit `bbcf1ca5` (`macports/p1-port`, local only): needs
   the user's sign-off and squashing into the P1 feature commit before any
   PR. The wrong-owner/mode refusal path is untested and has no unit test.
-- [ ] P1 r17 is green on macOS 26 and 27 (2026-12-06); still to build on
-  macOS_15 (umac, started by the user).
+- [ ] 2.3.2-dev.20261224 (lima master `ce60afa1`, vz v4.0.0 from upstream; I1
+  and Z1 dropped) builds on 15, 26 and 27 (2026-12-27, runs 52182884291 and
+  52183104626). No guest booted with it yet: needs a runner VM rebuild, 27
+  first for P1.
+- [ ] Rebase the `upstream-pr/*` branches (A1, B2, P1, users-before-mounts)
+  onto current lima master before any PR; A1 conflicts in the docs only.
 - [ ] Auto-login: AkihiroSuda agreed to the idea on issue
   [#5942](https://github.com/lima-vm/lima/issues/5942) (2026-12-04). The PR text
   is drafted in the orac vault (`lima 5942 auto-login PR.md`) and waits for the
