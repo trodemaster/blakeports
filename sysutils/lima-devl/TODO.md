@@ -94,6 +94,18 @@ Port version 2.3.2-dev.20261224. I1 and Z1 dropped (both upstream now).
   users-before-mounts) are not rebased yet.
 - Patches apply without fuzz; build, vet and the tests of the touched packages pass. W1's
   ISO fixture tests pass on its branch only (a `.diff` can't carry the fixtures).
+- CI green on 15, 26 and 27 (runs 52182884291, 52183104626).
+- **macOS 27**, `make rebuild-27`, 15:16-15:25, limactl from the port's patches. Guest
+  27.3.1. P1 path: `Provisioning guest user blake on first boot`; home `/Users/blake.guest`,
+  no `/Users/blake`; SecureToken ENABLED; auto-login on; sshd FDA works; password not on
+  cidata and gone from `/private/var/tmp`. CI build on the new runner green (52187896015).
+  First-boot serial log not kept. `~/.skipbuddy` is there: not from Lima (nothing in the
+  User Template), so apparently from macOS; the 2026-12-22 VM had it too.
+  `/var/db/.skipbuddy` is lima_mac's configure.sh.
+- **macOS 26**, `make rebuild-26`, 15:27-15:43. Guest 26.7.5. Classic path: no P1 files,
+  home, SecureToken, auto-login and sshd FDA as on 27; the first-boot log has `Enabled
+  automatic login for user blake from the next boot`.
+- Not covered: a stock config, an interrupted first boot, a macOS 15 guest.
 
 ## Branch topology (as of 2026-07-30, master = e2f8093e)
 

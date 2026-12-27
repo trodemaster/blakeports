@@ -111,9 +111,9 @@ upstream without the user's review.
   the user's sign-off and squashing into the P1 feature commit before any
   PR. The wrong-owner/mode refusal path is untested and has no unit test.
 - [ ] 2.3.2-dev.20261224 (lima master `ce60afa1`, vz v4.0.0 from upstream; I1
-  and Z1 dropped) builds on 15, 26 and 27 (2026-12-27, runs 52182884291 and
-  52183104626). No guest booted with it yet: needs a runner VM rebuild, 27
-  first for P1.
+  and Z1 dropped) is on main (2026-12-27): builds on 15, 26 and 27, and the
+  macos-27 and macos-26 runner VMs were rebuilt with it and pass the guest
+  checks. Left: a macOS 15 guest (umac), if wanted.
 - [ ] Rebase the `upstream-pr/*` branches (A1, B2, P1, users-before-mounts)
   onto current lima master before any PR; A1 conflicts in the docs only.
 - [ ] Auto-login: AkihiroSuda agreed to the idea on issue
