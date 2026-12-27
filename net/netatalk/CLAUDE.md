@@ -23,7 +23,8 @@ upstream's and netatalk may fail on 10.5. Each copy is on its own branch,
 - [ ] **libomp** — destroot fails on 10.5: `libgomp.1.dylib` is moved but the
   old openmp-3.8.1 build doesn't make it. Trac
   [#74871](https://trac.macports.org/ticket/74871), filed 2026-12-26. Fix
-  tested on branch `test/libomp`, PR drafted; it replaces `port/libomp`.
+  tested on branch `test/libomp`, PR [#38027](https://github.com/macports/macports-ports/pull/38027) open since 2026-12-26; it replaces
+  `port/libomp`. Once merged, delete both branches.
 - [ ] **libevent** — next. Trac [#74414](https://trac.macports.org/ticket/74414);
   blakeports patch guards `#pragma GCC diagnostic` for gcc ≥ 12. Reproduced
   with upstream's port on 10.5 i386 and ppc 2026-12-26.
