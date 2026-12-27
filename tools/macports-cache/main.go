@@ -28,6 +28,7 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/pem"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -62,6 +63,9 @@ func main() {
 	dir := flag.String("dir", defaultCacheDir(), "cache directory (also the file-share root)")
 	keyDir := flag.String("key-dir", "", "directory for the private keys (default: -dir); pubkey.pem and signify.pub always go in -dir")
 	interval := flag.Duration("sign-interval", 15*time.Second, "how often to scan for unsigned archives")
+	uploadAddr := flag.String("upload-addr", "", "accept archive uploads (HTTP PUT) on this address; needs -upload-token-file and -recipes")
+	uploadToken := flag.String("upload-token-file", "", "file holding the upload token")
+	recipes := flag.String("recipes", "", "bare clone of macports-ports master; archives not built from one of its Portfiles are never signed")
 	flag.Parse()
 
 	if *keyDir == "" {
@@ -86,6 +90,23 @@ func main() {
 	}
 
 	c := &cache{dir: *dir, key: key, signify: sk, settle: *interval}
+	if *recipes != "" {
+		c.recipes = &recipeChecker{repo: *recipes, fetchEvery: 5 * time.Minute}
+		if _, err := c.recipes.git("", "rev-parse", "--verify", "refs/heads/master"); err != nil {
+			log.Fatalf("-recipes %s: %v", *recipes, err)
+		}
+	}
+	if *uploadAddr != "" {
+		if c.recipes == nil {
+			log.Fatal("-upload-addr needs -recipes")
+		}
+		token, err := loadUploadToken(*uploadToken)
+		if err != nil {
+			log.Fatalf("upload token: %v", err)
+		}
+		u := &uploader{c: c, token: token}
+		go func() { log.Fatal(u.serve(*uploadAddr)) }()
+	}
 
 	// Sign-only mode: another server (e.g. Caddy file_server) serves the dir.
 	if *port == 0 {
@@ -113,7 +134,10 @@ type cache struct {
 	key     *rsa.PrivateKey
 	signify *signifyKey
 	settle  time.Duration // skip archives modified more recently than this (still being copied)
-	mu      sync.Mutex    // guards signing operations
+	mu      sync.Mutex    // guards signing operations and verdicts
+
+	recipes  *recipeChecker // nil: sign everything
+	verdicts map[string]verdict
 }
 
 // serveFile serves archives and their .rmd160 and .sig signatures.
@@ -191,7 +215,13 @@ func (c *cache) signAll() {
 		if signedSince(path+".rmd160", info) && signedSince(path+".sig", info) {
 			return nil // signed, and the archive hasn't been replaced since
 		}
-		if err := c.sign(path); err != nil {
+		before := c.verdicts[path]
+		if err := c.sign(path); err == errRefused {
+			// Say so once per check, not on every scan.
+			if c.verdicts[path] != before {
+				log.Printf("REFUSED %s: not built from an upstream Portfile, not signing", info.Name())
+			}
+		} else if err != nil {
 			log.Printf("sign %s: %v", filepath.Base(path), err)
 		} else {
 			log.Printf("signed %s", filepath.Base(path))
@@ -213,7 +243,20 @@ func signedSince(sigPath string, archive os.FileInfo) bool {
 //
 // Ed25519 signs the whole message, not a digest, so the archive is read into
 // memory (the largest are under 1 GB).
+//
+// An archive that wasn't built from an upstream Portfile is refused: with no
+// signature MacPorts clients ignore it. This covers the file share too.
 func (c *cache) sign(archivePath string) error {
+	ok, err := c.fromUpstream(archivePath)
+	if err != nil {
+		return fmt.Errorf("check recipe: %w", err)
+	}
+	if !ok {
+		// Signatures of an archive this one replaced must not linger.
+		os.Remove(archivePath + ".rmd160")
+		os.Remove(archivePath + ".sig")
+		return errRefused
+	}
 	msg, err := os.ReadFile(archivePath)
 	if err != nil {
 		return err
@@ -232,6 +275,8 @@ func (c *cache) sign(archivePath string) error {
 	}
 	return writeAtomic(archivePath+".sig", c.signify.sign(msg))
 }
+
+var errRefused = errors.New("not built from an upstream Portfile")
 
 // writeAtomic writes then renames, so a client never fetches a half-written file.
 func writeAtomic(path string, data []byte) error {

@@ -1,11 +1,13 @@
 #!/bin/bash
-# submit-archive.sh — copy locally built MacPorts archives to the cache share.
+# submit-archive.sh — send locally built MacPorts archives to the cache.
 #
 # MacPorts 2.x keeps every installed port as a ready-made binary archive in
 # ${SOFTWARE_DIR}/<port>/<port>-<version>_<rev>+<variants>.darwin_<N>.<arch>.tbz2,
 # which is exactly the file archive_sites clients fetch. This script copies
-# those files onto the mounted share; the cache's signer adds the .rmd160 once
-# each copy has been idle for a scan interval, so no crypto is needed here.
+# those files onto the mounted share, or uploads them with -u; the cache's signer
+# adds the signatures once each copy has been idle for a scan interval, so no
+# crypto is needed here. The cache refuses (or, on the share, never signs) an
+# archive whose Portfile isn't one of upstream's.
 #
 # The cache is for dependencies only: ports in the blakeports tree (and their
 # subports) are never submitted, so a CI build of one always builds the
@@ -18,10 +20,12 @@
 # mirror turns out to have it.
 #
 # Usage:
-#   ./submit-archive.sh [-m mount_path] [-x PortIndex] [-a seconds] [-M] [-q] [portname ...]
+#   ./submit-archive.sh [-m mount_path | -u url] [-x PortIndex] [-a seconds] [-M] [-q] [portname ...]
 #   (no port names: submit every installed port not in blakeports)
 #
 #   -m  where the share is mounted (default /Volumes/packages)
+#   -u  upload over HTTP to this cache instead (macOS 12 and later, where writing
+#       to a mounted share needs a privacy permission nobody is there to give)
 #   -x  PortIndex of the ports tree whose ports are never submitted (default:
 #       the blakeports checkout this script lives in)
 #   -a  skip archives modified less than this many seconds ago (default 0),
@@ -33,6 +37,8 @@
 #   MIRROR_MEMO  file of archives already found on a mirror, read and appended
 #                so repeated runs (cache-ports.sh calls this every minute) ask
 #                the mirrors about each archive once; unset means no memo
+#   CACHE_MEMO   the same for -u: archives the cache already has or refused
+#   CACHE_UPLOAD_TOKEN  the cache's upload token, required with -u
 #
 # Examples:
 #   ./submit-archive.sh                       # seed the cache with every dep
@@ -53,11 +59,16 @@ MIN_AGE=0
 QUIET=0
 CHECK_MIRRORS=1
 MIRROR_MEMO="${MIRROR_MEMO:-}"
+CACHE_MEMO="${CACHE_MEMO:-}"
+UPLOAD_URL=""
+TOKEN="${CACHE_UPLOAD_TOKEN:-}"
+unset CACHE_UPLOAD_TOKEN
 
 PORTS=""
 while [ $# -gt 0 ]; do
     case "$1" in
         -m) MOUNT_PATH="${2:?-m needs a path}"; shift 2 ;;
+        -u) UPLOAD_URL="${2:?-u needs a URL}"; UPLOAD_URL="${UPLOAD_URL%/}"; shift 2 ;;
         -x) DENY_INDEX="${2:?-x needs a PortIndex path}"; shift 2 ;;
         -a) MIN_AGE="${2:?-a needs seconds}"; shift 2 ;;
         -M) CHECK_MIRRORS=0; shift ;;
@@ -67,7 +78,36 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-if [ ! -d "$MOUNT_PATH" ]; then
+# MacPorts' curl, as root: from macOS 15 the Local Network privacy setting can
+# block a user's process, but not root's.
+CURL=/opt/local/bin/curl
+[ -x "$CURL" ] || CURL=/usr/bin/curl
+
+# in_cache port/name size: does the cache serve this archive, at this size?
+in_cache() {
+    sudo -n "$CURL" -sI --connect-timeout 10 --max-time 30 "$UPLOAD_URL/$1" 2>/dev/null </dev/null | \
+        tr -d '\r' | awk -v size="$2" '
+            NR == 1 { ok = ($2 == 200) }
+            tolower($1) == "content-length:" { same = ($2 == size) }
+            END { exit !(ok && same) }'
+}
+
+# upload port/name file: sets HTTP_CODE and HTTP_MSG. The token goes in on stdin,
+# never on the command line. A transfer that stalls for 5 minutes is dropped.
+upload() {
+    local sum out
+    sum=$(shasum -a 256 "$2" | cut -d' ' -f1)
+    out=$(printf 'header = "Authorization: Bearer %s"\n' "$TOKEN" | \
+        sudo -n "$CURL" -sS -K - -T "$2" -H "X-Checksum-Sha256: $sum" \
+            --connect-timeout 10 --speed-limit 1024 --speed-time 300 \
+            -w '\n%{http_code}' "$UPLOAD_URL/$1" 2>&1) || true
+    HTTP_CODE=$(printf '%s\n' "$out" | tail -1)
+    HTTP_MSG=$(printf '%s\n' "$out" | sed '$d' | tr '\n' ' ')
+}
+
+if [ -n "$UPLOAD_URL" ]; then
+    [ -n "$TOKEN" ] || { echo "error: -u needs CACHE_UPLOAD_TOKEN" >&2; exit 1; }
+elif [ ! -d "$MOUNT_PATH" ]; then
     echo "error: cache share not mounted at $MOUNT_PATH" >&2
     echo "       mount smb:// (macOS 13+) or afp://darkstar.jibb.tv/packages, or pass -m /your/path" >&2
     exit 1
@@ -91,6 +131,7 @@ skipped=0
 young=0
 denied=0
 mirrored=0
+refused=0
 for port in $PORTS; do
     case "$DENY" in
         *" $port "*) denied=$((denied + 1)); continue ;;
@@ -104,7 +145,13 @@ for port in $PORTS; do
         # Same name + same size is treated as already cached: the name pins
         # port, version, revision, variants and platform, and comparing
         # contents would re-read the whole cache over the share every run.
-        if [ -f "$dst" ] && [ "$(stat -f %z "$tbz")" = "$(stat -f %z "$dst")" ]; then
+        if [ -n "$UPLOAD_URL" ]; then
+            if [ -n "$CACHE_MEMO" ] && grep -qxF "${port}/${name}" "$CACHE_MEMO" 2>/dev/null; then
+                # (refused ones were reported when they were refused)
+                skipped=$((skipped + 1))
+                continue
+            fi
+        elif [ -f "$dst" ] && [ "$(stat -f %z "$tbz")" = "$(stat -f %z "$dst")" ]; then
             skipped=$((skipped + 1))
             continue
         fi
@@ -123,6 +170,24 @@ for port in $PORTS; do
                 continue
             fi
         fi
+        if [ -n "$UPLOAD_URL" ]; then
+            if in_cache "${port}/${name}" "$(stat -f %z "$tbz")"; then
+                [ -z "$CACHE_MEMO" ] || echo "${port}/${name}" >> "$CACHE_MEMO"
+                skipped=$((skipped + 1))
+                continue
+            fi
+            echo "submit: ${port}/${name}"
+            upload "${port}/${name}" "$tbz"
+            case "$HTTP_CODE" in
+                201) copied=$((copied + 1)) ;;
+                422) echo "warning: ${port}/${name}: ${HTTP_MSG}"
+                     refused=$((refused + 1)) ;;
+                *) echo "error: upload of ${port}/${name} failed (HTTP ${HTTP_CODE}): ${HTTP_MSG}" >&2
+                   exit 1 ;;
+            esac
+            [ -z "$CACHE_MEMO" ] || echo "${port}/${name}" >> "$CACHE_MEMO"
+            continue
+        fi
         mkdir -p "${MOUNT_PATH}/${port}"
         echo "submit: ${port}/${name}"
         # Copy to a temp name and rename, so a client never sees a partial file.
@@ -133,9 +198,10 @@ for port in $PORTS; do
     [ "$found" -eq 1 ] || echo "warning: no archive for '${port}' in ${SOFTWARE_DIR}" >&2
 done
 
-[ "$QUIET" -eq 1 ] && [ "$copied" -eq 0 ] && exit 0
+[ "$QUIET" -eq 1 ] && [ "$copied" -eq 0 ] && [ "$refused" -eq 0 ] && exit 0
 echo ""
-msg="Done: ${copied} submitted, ${skipped} already present, ${mirrored} on an official mirror, ${denied} in blakeports (never cached)"
+msg="Done: ${copied} submitted, ${skipped} already ${UPLOAD_URL:+handled or }present, ${mirrored} on an official mirror, ${denied} in blakeports (never cached)"
 [ "$young" -eq 0 ] || msg="${msg}, ${young} still being written"
+[ "$refused" -eq 0 ] || msg="${msg}, ${refused} REFUSED (not built from an upstream Portfile)"
 echo "${msg}."
 [ "$copied" -eq 0 ] || echo "The signer adds the .rmd160 and .sig signatures within about 30 seconds."

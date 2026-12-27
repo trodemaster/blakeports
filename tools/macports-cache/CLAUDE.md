@@ -72,7 +72,10 @@ own format, not signify's passphrase-protected one. Test after any change:
 
 ```
 tools/macports-cache/
-├── main.go                   Single-file Go server (~230 lines)
+├── main.go                   Server and signer
+├── upload.go                 HTTP uploads
+├── recipe.go                 Upstream recipe check
+├── upload_test.go            Tests for both (GOWORK=off go test ./...; needs git, tar, bzip2)
 ├── go.mod / go.sum           One external dep: golang.org/x/crypto/ripemd160
 ├── Makefile                  Build, install, day-to-day management
 ├── config.mk                 Git-ignored local overrides (PORT, CACHE_DIR, MOUNT)
@@ -101,11 +104,30 @@ CACHE_DIR/
 
 ## Key design decisions
 
-**Publishing via file share, not HTTP PUT.** Build machines mount the cache directory (AFP/SMB) and copy archives directly. Modern macOS can't serve a share Leopard can mount (no AFP server, Leopard is SMB1-only), which is why production uses netatalk on darkstar. This means:
-- No authentication logic in the server
+**Publishing via file share, or HTTP PUT from macOS 12 on.** Older build machines mount the cache directory (AFP/SMB) and copy archives directly. Modern macOS can't serve a share Leopard can mount (no AFP server, Leopard is SMB1-only), which is why production uses netatalk on darkstar. This means:
+- The share path needs no authentication logic in the server (uploads do, see below)
 - `submit-archive.sh` needs only `bash`, `cp`, `cmp` — runs on Mac OS X 10.5
 - Server auto-signs newly-arrived archives every 15 seconds (configurable via `-sign-interval`)
 - Additionally signs on-demand if a `.rmd160` or `.sig` GET arrives before the scan fires (HTTP mode only)
+
+**Uploads (`upload.go`).** From macOS 12, a process writing to a network volume needs a
+privacy permission (TCC) that a CI job can't get, so those machines upload:
+`PUT /<port>/<archive>.tbz2` with `Authorization: Bearer <token>` and
+`X-Checksum-Sha256`. The archive is written to `*.part` and renamed only after its size,
+checksum and recipe pass. Answers: 201 stored, 422 refused recipe or damaged archive,
+401 token, 400/411/413 bad request, 503 can't check the recipe now.
+`PUT /upload-check` answers 204 if the token is right, so a job fails before a long build,
+not after. Nothing can be read or deleted this way.
+
+**Recipe check (`recipe.go`, `-recipes`).** Only archives built from an upstream Portfile
+are published, because clients trust whatever the cache signs. Each archive carries its
+Portfile as `+PORTFILE`; the checker computes its git blob id and looks for it in a bare
+clone of macports-ports `master`, so any revision ever committed passes, and a local
+change or an unmerged PR doesn't. An unknown recipe triggers a `git fetch` (at most every
+5 minutes). It's enforced in `sign`, so archives copied over the share are covered too:
+they stay unsigned, which clients ignore, and the journal says `REFUSED`. It doesn't see a
+change that is only in `files/` or a PortGroup. Found necessary 2026-12-25: a python314 built
+from an old blakeports copy was one job away from being published.
 
 **Single file server, no routing logic.** `http.ServeFile` handles GET requests at `/{portname}/{filename}`. MacPorts constructs the exact URL it needs based on its own platform — the server just has to have the file.
 
@@ -119,6 +141,9 @@ CACHE_DIR/
 -port int           HTTP listen port (default 8030); 0 = sign only, no HTTP
 -dir string         Cache directory, also the file-share root
 -key-dir string     Where .privkey.pem and .signify.key live (default: -dir); pubkey.pem and signify.pub are always written to -dir
+-recipes path       Bare clone of macports-ports master; refuse archives not built from one of its Portfiles
+-upload-addr addr   Accept uploads (HTTP PUT) here; needs -recipes and -upload-token-file
+-upload-token-file  File holding the upload token (32+ characters)
 -sign-interval dur  How often to scan for unsigned archives (default 15s)
 ```
 
@@ -184,30 +209,22 @@ dependency, which then always builds from source on the legacy VMs.
 ## cache-ports.sh behavior
 
 Driven by the `Cache ports` workflow: directly on a modern runner, over ssh on a legacy
-VM. It mounts the share over SMB on macOS 13+ (Darwin 22) and AFP before that
-(`PACKAGES_SHARE_URL` overrides it). It configures the VM as a client (so cached
-dependencies install as binaries), mounts the share once for the whole run, then for each
+VM. It uploads over HTTP on macOS 12+ (Darwin 21; the workflow passes the `CACHE_UPLOAD_TOKEN`
+secret) and mounts the share over AFP before that (`PACKAGES_UPLOAD_URL` or
+`PACKAGES_SHARE_URL` override it). It configures the VM as a client (so cached
+dependencies install as binaries), checks that the cache accepts archives, then for each
 spec runs `port install` in the background and calls `submit-archive.sh -a 120 -q` every
 `PUBLISH_INTERVAL` (60s) until it exits, then flushes. Each dependency reaches the cache
 about a minute after it finishes, so failed, timed-out or cancelled runs keep their work.
 `mount` reports the share under `/private/tmp`, so `MNT` is built from the physical path.
 
-**Not on macOS_13 and macOS_14** (darkstar VMware guests with the runner in the guest): the
-workflow doesn't offer them. The share mounts, but writes fail with `Operation not
-permitted`: macOS's Network Volumes privacy setting (TCC) denies the runner's
-`externals/node24/bin/node` on sonoma, and denies every write on ventura, even over ssh
-and with sudo. Samba is fine. SIP is on, so a script can't grant it; it would take System
-Settings in each guest plus a `known-good` re-snapshot, or submitting without a guest
-mount. Found 2026-11-20.
+**Why macOS 12+ doesn't mount the share.** macOS's Network Volumes privacy setting (TCC)
+denied the writes on 12, 13 and 14 (`Operation not permitted`), and on 27 they hung on a
+prompt nobody saw. SIP is on, so a script can't grant it. curl runs through sudo because
+macOS 15 and later also guard local network access, from which root is exempt.
 
-**macOS_12 fails the same way, over AFP** (run 51878310195, 2026-12-25; the workflow still
-offers it). tccd refuses without a prompt because the runner's responsible process there is
-Apple's `/bin/bash`, so there is no Allow button to click. **macOS_27** does prompt, for
-`node`, and the write hangs until someone clicks Allow in the VM window; a rebuild brings
-the prompt back (see lima_mac `CLAUDE.md`). macOS_26 writes over SMB fine.
-
-**Not on macOS_15** either (since 2026-11-20): the official buildbots cover its
-dependencies, so the workflow leaves it out too.
+**Not on macOS_15** (since 2026-11-20): the official buildbots cover its
+dependencies, so the workflow leaves it out.
 
 The install's output goes to a log (followed on stdout with `tail -f`); if it failed with
 "X cannot be built while Y is active" (gcc vs libunwind-headers on Leopard), it deactivates

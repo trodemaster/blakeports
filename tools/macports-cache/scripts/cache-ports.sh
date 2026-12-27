@@ -3,7 +3,7 @@
 #
 # Runs on the build machine itself: on a modern runner directly, on a legacy
 # VM over ssh (both from the "Cache ports" workflow). For each port spec it runs `port install` in the background and,
-# while that runs, submits every newly finished archive to the cache share
+# while that runs, submits every newly finished archive to the cache
 # once a minute, so each dependency is published within about a minute of
 # being built. A long run that fails, times out or is cancelled keeps
 # everything it finished. After each spec it flushes once more.
@@ -18,8 +18,11 @@
 #   (port specs are comma-separated; each may carry variants)
 #
 # Environment:
-#   PACKAGES_SHARE_URL  share to submit to (default: the darkstar packages share,
-#                     over SMB on macOS 13 and later, AFP before that)
+#   PACKAGES_UPLOAD_URL  cache to upload to over HTTP (default on macOS 12 and
+#                     later: PACKAGES_URL); needs CACHE_UPLOAD_TOKEN
+#   CACHE_UPLOAD_TOKEN  the cache's upload token (a GitHub secret in the workflow)
+#   PACKAGES_SHARE_URL  AFP or SMB share to submit to instead (default before
+#                     macOS 12: the darkstar packages share over AFP)
 #   PACKAGES_URL      cache to configure as a client (default http://packages.jibb.tv)
 #   PORTS_TREE        local ports tree to portindex first (default: the blakeports
 #                     checkout this script lives in)
@@ -31,14 +34,21 @@
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-# Newer macOS is dropping the AFP client, and the legacy VMs can't speak the
-# SMB that darkstar's Samba does: SMB from macOS 13 (Darwin 22), AFP before.
-if [ "$(uname -r | cut -d. -f1)" -ge 22 ]; then
-    PACKAGES_SHARE_URL="${PACKAGES_SHARE_URL:-smb://macports:macports@darkstar.jibb.tv/packages}"
-else
-    PACKAGES_SHARE_URL="${PACKAGES_SHARE_URL:-afp://macports:macports@darkstar.jibb.tv/packages}"
-fi
 PACKAGES_URL="${PACKAGES_URL:-http://packages.jibb.tv}"
+PACKAGES_UPLOAD_URL="${PACKAGES_UPLOAD_URL:-}"
+PACKAGES_SHARE_URL="${PACKAGES_SHARE_URL:-}"
+# From macOS 12 (Darwin 21) writing to a network volume needs a privacy
+# permission a CI job can't get, so upload over HTTP; before that, AFP.
+if [ -z "$PACKAGES_UPLOAD_URL$PACKAGES_SHARE_URL" ]; then
+    if [ "$(uname -r | cut -d. -f1)" -ge 21 ]; then
+        PACKAGES_UPLOAD_URL="$PACKAGES_URL"
+    else
+        PACKAGES_SHARE_URL="afp://macports:macports@darkstar.jibb.tv/packages"
+    fi
+fi
+# Out of the environment, so builds never see it.
+UPLOAD_TOKEN="${CACHE_UPLOAD_TOKEN:-}"
+unset CACHE_UPLOAD_TOKEN
 PORTS_TREE="${PORTS_TREE:-$(cd "$HERE/../../.." && pwd)}"
 PUBLISH_INTERVAL="${PUBLISH_INTERVAL:-60}"
 PATH="/opt/local/bin:/opt/local/sbin:$PATH"
@@ -96,12 +106,14 @@ LOG="$(cd /tmp && pwd -P)/cache-ports.$$.log"
 # Archives found on an official mirror, so the minute-by-minute publishes ask
 # the mirrors about each one only once (see submit-archive.sh).
 export MIRROR_MEMO="$(cd /tmp && pwd -P)/cache-ports.$$.mirrored"
+# With uploads, the same for archives the cache already has or refused.
+export CACHE_MEMO="$(cd /tmp && pwd -P)/cache-ports.$$.cached"
 REACTIVATE=""
 cleanup() {
     [ -n "$INSTALL_PID" ] && sudo kill "$INSTALL_PID" 2>/dev/null
     [ -n "$TAIL_PID" ] && kill "$TAIL_PID" 2>/dev/null
     reactivate
-    rm -f "$LOG" "$MIRROR_MEMO"
+    rm -f "$LOG" "$MIRROR_MEMO" "$CACHE_MEMO"
     unmount
 }
 trap cleanup EXIT
@@ -120,8 +132,29 @@ reactivate() {
 # publish [submit-archive.sh args]: submit every installed archive not yet on
 # the share (dependencies included), except blakeports' own ports.
 publish() {
+    if [ -n "$PACKAGES_UPLOAD_URL" ]; then
+        CACHE_UPLOAD_TOKEN="$UPLOAD_TOKEN" "$HERE/submit-archive.sh" \
+            -u "$PACKAGES_UPLOAD_URL" -x "$PORTS_TREE/PortIndex" "$@"
+        return
+    fi
     ensure_mounted || return 1
     "$HERE/submit-archive.sh" -m "$MNT" -x "$PORTS_TREE/PortIndex" "$@"
+}
+
+# Fail before a long build, not after it, if uploads can't work. The token goes
+# in on stdin, never on the command line.
+check_upload() {
+    local curl=/opt/local/bin/curl code
+    [ -x "$curl" ] || curl=/usr/bin/curl
+    [ -n "$UPLOAD_TOKEN" ] || die "CACHE_UPLOAD_TOKEN is not set"
+    code=$(printf 'header = "Authorization: Bearer %s"\n' "$UPLOAD_TOKEN" | \
+        sudo -n "$curl" -sS -K - -X PUT -o /dev/null -w '%{http_code}' \
+            --connect-timeout 10 --max-time 30 "${PACKAGES_UPLOAD_URL%/}/upload-check")
+    case "$code" in
+        204) echo "uploads OK at $PACKAGES_UPLOAD_URL" ;;
+        401) die "$PACKAGES_UPLOAD_URL refused the upload token" ;;
+        *) die "can't upload to $PACKAGES_UPLOAD_URL (HTTP ${code:-none})" ;;
+    esac
 }
 
 # install_spec spec: run `port install` in the background, publishing as the
@@ -160,10 +193,14 @@ echo "::group::Configure cache client ($PACKAGES_URL)"
 sudo "$HERE/setup-client.sh" "$PACKAGES_URL" </dev/null || die "setup-client.sh failed"
 echo "::endgroup::"
 
-echo "::group::Check the cache share"
+echo "::group::Check that the cache accepts archives"
 unmount_stale
-ensure_mounted || die "cannot mount ${PACKAGES_SHARE_URL%%@*}@... (share down or bad credentials)"
-echo "share OK, mounted at $MNT"
+if [ -n "$PACKAGES_UPLOAD_URL" ]; then
+    check_upload
+else
+    ensure_mounted || die "cannot mount ${PACKAGES_SHARE_URL%%@*}@... (share down or bad credentials)"
+    echo "share OK, mounted at $MNT"
+fi
 echo "::endgroup::"
 
 if [ -d "$PORTS_TREE" ]; then
