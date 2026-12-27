@@ -30,16 +30,14 @@ checksums           rmd160  918f5a9a6d7e254a1f2fab63d65fffce2bd2adac \
 depends_build-append \
                     path:bin/pkg-config:pkgconfig
 
+patchfiles          patch-no-werror.diff
+
 use_autoreconf      yes
 
 # clang: error: unrecognized command line option "-fstack-protector-strong"
 # VerifyConfiguration.h:72: error: expected declaration specifiers or '...' before '(' token
 compiler.blacklist-append \
                     *gcc-4.* {clang < 700}
-
-# configure.ac hardcodes -Werror; warnings vary by compiler and SDK
-configure.cflags-append \
-                    -Wno-error
 
 configure.args-append \
                     --with-openssl \
