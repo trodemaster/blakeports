@@ -99,7 +99,8 @@ Port version 2.3.2-dev.20261224. I1 and Z1 dropped (both upstream now).
   27.3.1. P1 path: `Provisioning guest user blake on first boot`; home `/Users/blake.guest`,
   no `/Users/blake`; SecureToken ENABLED; auto-login on; sshd FDA works; password not on
   cidata and gone from `/private/var/tmp`. CI build on the new runner green (52187896015).
-  First-boot serial log not kept. `~/.skipbuddy` is there: not from Lima (nothing in the
+  A second rebuild (16:15-16:24) kept the first-boot log: `Moving home`, `Adopted user`,
+  `Enabled automatic login`, no `Keeping home`; no Setup Assistant in the session. `~/.skipbuddy` is there: not from Lima (nothing in the
   User Template), so apparently from macOS; the 2026-12-22 VM had it too.
   `/var/db/.skipbuddy` is lima_mac's configure.sh.
 - **macOS 26**, `make rebuild-26`, 15:27-15:43. Guest 26.7.5. Classic path: no P1 files,
