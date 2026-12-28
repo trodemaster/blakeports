@@ -1,20 +1,62 @@
+diff --git pkg/apfs/chown.go pkg/apfs/chown.go
+index 6c566dfa..f8a292ea 100644
+--- pkg/apfs/chown.go
++++ pkg/apfs/chown.go
+@@ -17,6 +17,7 @@ var le = binary.LittleEndian
+ // Chown sets the owner and group of files on an unmounted APFS disk image.
+ // volumeRole selects the target volume (e.g., VolRoleData).
+ // Paths are relative to the volume root (e.g., "Library/LaunchDaemons/foo.plist").
++// A file that already has this owner and group is left alone.
+ func Chown(diskPath string, volumeRole uint16, uid, gid uint32, paths ...string) error {
+ 	c, err := openContainer(diskPath)
+ 	if err != nil {
+@@ -785,6 +786,11 @@ func (c *container) chownInode(fsRootPhys, omapTreeAddr, maxXID, inodeNum uint64
+ 
+ 				currentUID := le.Uint32(blk[valStart+inodeOwnerOff:])
+ 				currentGID := le.Uint32(blk[valStart+inodeGroupOff:])
++				if currentUID == uid && currentGID == gid {
++					// The file was there before the noowners mount, or an earlier
++					// call has already changed it.
++					return nil
++				}
+ 				if currentUID != noownersPlaceholderID || currentGID != noownersPlaceholderID {
+ 					return fmt.Errorf("inode %d has ownership %d:%d, expected %d:%d from noowners mount",
+ 						inodeNum, currentUID, currentGID, noownersPlaceholderID, noownersPlaceholderID)
+diff --git pkg/apfs/chown_darwin_test.go pkg/apfs/chown_darwin_test.go
+index 4d71faf7..571acc10 100644
+--- pkg/apfs/chown_darwin_test.go
++++ pkg/apfs/chown_darwin_test.go
+@@ -51,6 +51,9 @@ func TestChownIntegration(t *testing.T) {
+ 	// Change ownership to root:wheel via raw APFS modification.
+ 	// hdiutil creates a single volume with role=0 (APFS_VOL_ROLE_NONE).
+ 	assert.NilError(t, Chown(imgPath, 0, 0, 0, "testfile.txt"))
++	// Again: the file already has this owner, which is fine. Any other owner is not.
++	assert.NilError(t, Chown(imgPath, 0, 0, 0, "testfile.txt"))
++	assert.ErrorContains(t, Chown(imgPath, 0, 501, 20, "testfile.txt"), "has ownership 0:0")
+ 
+ 	// Verify filesystem integrity after raw block modification.
+ 	cmd = exec.CommandContext(ctx, "hdiutil", "attach", imgPath, "-nomount")
 diff --git pkg/driver/vz/vz_driver_darwin.go pkg/driver/vz/vz_driver_darwin.go
-index fd5f9eca..3f3b35f0 100644
+index fd5f9eca..dfbd01a4 100644
 --- pkg/driver/vz/vz_driver_darwin.go
 +++ pkg/driver/vz/vz_driver_darwin.go
-@@ -265,6 +265,11 @@ func (l *LimaVzDriver) Validate(_ context.Context) error {
+@@ -265,6 +265,15 @@ func (l *LimaVzDriver) Validate(_ context.Context) error {
  	if err := validateConfig(l.Instance.Config); err != nil {
  		return err
  	}
 +	// Not in Configure: an instance created with a preset a later Lima no longer has
-+	// must still be deletable.
++	// must still be deletable. It must also still start: the presets only matter until
++	// the disk is patched.
 +	if _, err := darwinTCCPermissions(l.Instance.Config); err != nil {
-+		return err
++		if !errors.Is(err, macos.ErrUnknownTCCPreset) || !osutil.FileExists(filepath.Join(l.Instance.Dir, filenames.Disk+".patched")) {
++			return err
++		}
++		logrus.WithError(err).Warn("Ignoring osOpts.Darwin.tccPermissions, which only applies when the disk is created")
 +	}
  	if len(l.Instance.Config.BlockDevices) == 0 {
  		return nil
  	}
-@@ -278,6 +283,22 @@ func (l *LimaVzDriver) Validate(_ context.Context) error {
+@@ -278,6 +287,22 @@ func (l *LimaVzDriver) Validate(_ context.Context) error {
  	return err
  }
  
@@ -37,7 +79,7 @@ index fd5f9eca..3f3b35f0 100644
  func validateConfig(cfg *limatype.LimaYAML) error {
  	if cfg == nil {
  		return errors.New("configuration is nil")
-@@ -413,7 +434,11 @@ func (l *LimaVzDriver) CreateDisk(ctx context.Context) error {
+@@ -413,7 +438,11 @@ func (l *LimaVzDriver) CreateDisk(ctx context.Context) error {
  		patchedMarker := disk + ".patched" // empty file
  		if !osutil.FileExists(patchedMarker) {
  			logrus.Infof("Patching macOS disk %#q", disk)
@@ -51,7 +93,7 @@ index fd5f9eca..3f3b35f0 100644
  			}
  			if err := os.WriteFile(patchedMarker, []byte{}, 0o644); err != nil {
 diff --git pkg/driver/vz/vz_driver_darwin_test.go pkg/driver/vz/vz_driver_darwin_test.go
-index 9003bc01..1be1f44a 100644
+index 9003bc01..a353a444 100644
 --- pkg/driver/vz/vz_driver_darwin_test.go
 +++ pkg/driver/vz/vz_driver_darwin_test.go
 @@ -18,6 +18,7 @@ import (
@@ -62,7 +104,7 @@ index 9003bc01..1be1f44a 100644
  )
  
  func TestWaitForStopped(t *testing.T) {
-@@ -129,3 +130,40 @@ func TestMacOSInstallError(t *testing.T) {
+@@ -129,3 +130,48 @@ func TestMacOSInstallError(t *testing.T) {
  		assert.Equal(t, strings.Contains(err.Error(), "hint:"), tc.wantHint, "%v, %s", tc.err, tc.display)
  	}
  }
@@ -97,14 +139,22 @@ index 9003bc01..1be1f44a 100644
 +	t.Run("unknown preset", func(t *testing.T) {
 +		cfg := load(t, "vmType: vz\nos: Darwin\nosOpts:\n  Darwin:\n    tccPermissions:\n    - preset: no-such-preset\n")
 +		_, err := darwinTCCPermissions(cfg)
-+		assert.ErrorContains(t, err, `unknown TCC preset "no-such-preset"`)
++		assert.ErrorContains(t, err, "unknown TCC preset `no-such-preset`")
 +		// Configure, which deletion uses, must still succeed.
-+		_, err = New().Configure(t.Context(), &limatype.Instance{Config: cfg, Dir: t.TempDir()})
++		dir := t.TempDir()
++		drv, err := New().Configure(t.Context(), &limatype.Instance{Config: cfg, Dir: dir})
 +		assert.NilError(t, err)
++		// A new instance must not start, but one whose disk is already patched must.
++		assert.ErrorContains(t, drv.Validate(t.Context()), "unknown TCC preset")
++		assert.NilError(t, os.WriteFile(filepath.Join(dir, filenames.Disk+".patched"), nil, 0o644))
++		assert.NilError(t, drv.Validate(t.Context()))
++		// Any other error in the options is still reported.
++		cfg.OsOpts[limatype.DARWIN] = map[string]any{"tccPermissions": "not a list"}
++		assert.ErrorContains(t, drv.Validate(t.Context()), "osOpts.Darwin")
 +	})
 +}
 diff --git pkg/guestpatch/macos/macos_darwin.go pkg/guestpatch/macos/macos_darwin.go
-index 3f078a91..f782422a 100644
+index 3f078a91..9ff6e6a5 100644
 --- pkg/guestpatch/macos/macos_darwin.go
 +++ pkg/guestpatch/macos/macos_darwin.go
 @@ -15,6 +15,7 @@ import (
@@ -140,7 +190,7 @@ index 3f078a91..f782422a 100644
  // patchWriteGuestFiles attaches the disk image, mounts the Data
  // volume with noowners, writes guest files, then detaches.
 -func patchWriteGuestFiles(ctx context.Context, disk string) error {
-+// Returns the relative paths of any new filesystem entries created for TCC.
++// Returns the relative paths of the TCC files, which need their ownership fixed.
 +func patchWriteGuestFiles(ctx context.Context, disk string, tccPerms []limatype.TCCPermission) ([]string, error) {
  	attached, err := attachImageWithRetry(ctx, disk, 3)
  	if err != nil {
@@ -173,7 +223,7 @@ index 3f078a91..f782422a 100644
  // records on the raw container device to set root:wheel ownership.
 -func patchFixOwnership(ctx context.Context, disk string) error {
 +// extraPaths are paths relative to the Data volume root that were
-+// created during patchWriteGuestFiles and also need ownership fixed.
++// written during patchWriteGuestFiles and also need ownership fixed.
 +func patchFixOwnership(ctx context.Context, disk string, extraPaths []string) error {
  	attached, err := attachImageWithRetry(ctx, disk, 3)
  	if err != nil {
@@ -203,7 +253,7 @@ index 3f078a91..f782422a 100644
 -// LaunchDaemon plist, init script, and setup markers.
 -func writeGuestFiles(ctx context.Context, dataSliceDevice, mnt string) error {
 +// LaunchDaemon plist, init script, setup markers, and optional TCC entries.
-+// Returns relative paths of any newly created TCC filesystem entries.
++// Returns the relative paths of the TCC files.
 +func writeGuestFiles(ctx context.Context, dataSliceDevice, mnt string, tccPerms []limatype.TCCPermission) ([]string, error) {
  	// Mount with "noowners" so non-root users can write to the volume.
  	if err := osutil.Mount(ctx, "apfs", dataSliceDevice, mnt, []string{"noowners"}); err != nil {
@@ -251,10 +301,10 @@ index 3f078a91..f782422a 100644
  }
 diff --git pkg/guestpatch/macos/tcc_darwin.go pkg/guestpatch/macos/tcc_darwin.go
 new file mode 100644
-index 00000000..4cee6dbf
+index 00000000..34391ca0
 --- /dev/null
 +++ pkg/guestpatch/macos/tcc_darwin.go
-@@ -0,0 +1,234 @@
+@@ -0,0 +1,218 @@
 +// SPDX-FileCopyrightText: Copyright The Lima Authors
 +// SPDX-License-Identifier: Apache-2.0
 +
@@ -263,6 +313,7 @@ index 00000000..4cee6dbf
 +import (
 +	"context"
 +	"encoding/hex"
++	"errors"
 +	"fmt"
 +	"maps"
 +	"os"
@@ -274,7 +325,7 @@ index 00000000..4cee6dbf
 +	"github.com/lima-vm/lima/v2/pkg/limatype"
 +)
 +
-+// tccEntry is one row of the access table. insertTCCEntry writes every entry for a
++// tccEntry is one row of the access table. insertTCCEntrySQL writes every entry for a
 +// client given by its path (client_type 1) as allowed (auth_value 2), set by the
 +// system (auth_reason 4), with auth_version 1.
 +type tccEntry struct {
@@ -303,8 +354,9 @@ index 00000000..4cee6dbf
 +}
 +
 +// tccPresets maps preset name → one or more TCC entries to insert.
-+// Captured from macOS 15 after manually granting each permission.
 +var tccPresets = map[string][]tccEntry{
++	// sshd-full-disk-access: the entry System Settings writes for "Allow full disk
++	// access for remote users", captured on macOS 15.
 +	"sshd-full-disk-access": {
 +		{
 +			service: "kTCCServiceSystemPolicyAllFiles",
@@ -312,11 +364,11 @@ index 00000000..4cee6dbf
 +			csreq:   csreqSSHDKeygen,
 +		},
 +	},
-+	// lima-guestagent-full-disk-access: allows the lima guest agent to read any file.
-+	// The agent binary is on the cidata volume at /Volumes/cidata/lima-guestagent.
-+	// csreq is nil (NULL) because the binary is ad-hoc signed and changes with
-+	// every build. tccd accepts the entry and records the binary's cdhash on
-+	// first use.
++	// lima-guestagent-full-disk-access: Full Disk Access for the guest agent, and
++	// for the processes it starts, such as the provisioning scripts.
++	// There is no csreq because the binary is ad-hoc signed and changes with every
++	// build, so the entry trusts whatever is at this path. macOS 27 adds the cdhash of
++	// the agent it first sees there; macOS 26 leaves the entry as it is.
 +	"lima-guestagent-full-disk-access": {
 +		{
 +			service: "kTCCServiceSystemPolicyAllFiles",
@@ -325,10 +377,12 @@ index 00000000..4cee6dbf
 +	},
 +}
 +
-+// patchTCC writes TCC permission entries into the system TCC database on
-+// the mounted guest disk. It creates the database and directory structure
-+// if they do not already exist, and returns the relative paths of any newly
-+// created filesystem entries (for subsequent ownership fixup via apfs.Chown).
++// tccDir is the directory of the system TCC database, relative to the Data volume root.
++const tccDir = "Library/Application Support/com.apple.TCC"
++
++// patchTCC writes TCC permission entries into the system TCC database on the
++// mounted guest disk, creating the database if there is none. It returns the
++// paths, relative to mnt, that must be owned by root (see apfs.Chown).
 +func patchTCC(ctx context.Context, mnt string, perms []limatype.TCCPermission) ([]string, error) {
 +	if len(perms) == 0 {
 +		return nil, nil
@@ -337,28 +391,44 @@ index 00000000..4cee6dbf
 +	if err := ValidateTCCPermissions(perms); err != nil {
 +		return nil, err
 +	}
-+	var entries []tccEntry
++
++	absDir := filepath.Join(mnt, tccDir)
++	// The parent comes with macOS and has its own owner and mode, so don't create it.
++	if err := os.Mkdir(absDir, 0o755); err != nil && !errors.Is(err, os.ErrExist) {
++		return nil, fmt.Errorf("failed to create the TCC directory: %w", err)
++	}
++	dbRel := filepath.Join(tccDir, "TCC.db")
++	dbPath := filepath.Join(mnt, dbRel)
++
++	var sql strings.Builder
++	sql.WriteString(tccSchema)
 +	for _, p := range perms {
-+		entries = append(entries, tccPresets[p.Preset]...)
++		for _, e := range tccPresets[p.Preset] {
++			sql.WriteString(insertTCCEntrySQL(e))
++		}
 +	}
-+
-+	// Build directory path and track what we create for later ownership fixup.
-+	tccRelDir := filepath.Join("Library", "Application Support", "com.apple.TCC")
-+	tccAbsDir := filepath.Join(mnt, tccRelDir)
-+	tccDB := filepath.Join(tccAbsDir, "TCC.db")
-+
-+	created, err := mkdirAllTracked(mnt, tccRelDir)
-+	if err != nil {
-+		return nil, fmt.Errorf("failed to create TCC directory: %w", err)
++	if err := runSQLite(ctx, dbPath, "BEGIN;\n"+sql.String()+"COMMIT;\n"); err != nil {
++		return nil, fmt.Errorf("failed to write the TCC database: %w", err)
 +	}
++	// Explicitly, as the umask may have removed bits.
++	if err := os.Chmod(absDir, 0o755); err != nil {
++		return nil, err
++	}
++	if err := os.Chmod(dbPath, 0o644); err != nil {
++		return nil, err
++	}
++	return []string{tccDir, dbRel}, nil
++}
 +
-+	// Initialize the database schema (full schema matching macOS 15).
-+	schema := `
++// tccSchema is the system TCC database of macOS 15 (version 30). Newer versions
++// of macOS upgrade it on the first boot and keep the entries. If the guest already
++// has a database, its tables and version are left alone.
++const tccSchema = `
 +CREATE TABLE IF NOT EXISTS admin (
 +    key   TEXT PRIMARY KEY NOT NULL,
 +    value INTEGER NOT NULL
 +);
-+INSERT OR REPLACE INTO admin VALUES ('version', 30);
++INSERT OR IGNORE INTO admin VALUES ('version', 30);
 +CREATE TABLE IF NOT EXISTS policies (
 +    id        INTEGER NOT NULL PRIMARY KEY,
 +    bundle_id TEXT    NOT NULL,
@@ -404,69 +474,29 @@ index 00000000..4cee6dbf
 +    last_modified INTEGER NOT NULL,
 +    expired_at    INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER)),
 +    PRIMARY KEY (service, client, client_type)
-+);`
-+	if err := runSQLite(ctx, tccDB, schema); err != nil {
-+		return nil, fmt.Errorf("failed to initialize TCC database schema: %w", err)
-+	}
++);
++`
 +
-+	for _, e := range entries {
-+		if err := insertTCCEntry(ctx, tccDB, e); err != nil {
-+			return nil, err
-+		}
-+	}
-+
-+	created = append(created, filepath.Join(tccRelDir, "TCC.db"))
-+	return created, nil
-+}
-+
-+// insertTCCEntry inserts or replaces one row in the TCC access table.
-+func insertTCCEntry(ctx context.Context, dbPath string, e tccEntry) error {
-+	// Build csreq literal: X'hex' or NULL.
++// insertTCCEntrySQL returns the statement that inserts or replaces one row in the
++// TCC access table.
++func insertTCCEntrySQL(e tccEntry) string {
 +	csreqLit := "NULL"
 +	if len(e.csreq) > 0 {
 +		csreqLit = "X'" + hex.EncodeToString(e.csreq) + "'"
 +	}
-+
-+	sql := fmt.Sprintf(
-+		`INSERT OR REPLACE INTO access
-+		 (service, client, client_type, auth_value, auth_reason, auth_version,
-+		  csreq, indirect_object_identifier, boot_uuid, last_reminded)
-+		 VALUES (%s, %s, 1, 2, 4, 1,
-+		         %s, 'UNUSED', 'UNUSED', CAST(strftime('%%s','now') AS INTEGER));`,
-+		sqlQuote(e.service), sqlQuote(e.client), csreqLit,
-+	)
-+	return runSQLite(ctx, dbPath, sql)
++	return fmt.Sprintf(`
++INSERT OR REPLACE INTO access
++    (service, client, client_type, auth_value, auth_reason, auth_version, csreq)
++    VALUES (%s, %s, 1, 2, 4, 1, %s);
++`, sqlQuote(e.service), sqlQuote(e.client), csreqLit)
 +}
 +
-+// mkdirAllTracked creates each component of relPath under base one at a time,
-+// returning the relative paths of directories that did not already exist.
-+func mkdirAllTracked(base, relPath string) ([]string, error) {
-+	parts := strings.Split(relPath, string(filepath.Separator))
-+	var created []string
-+	current := ""
-+	for _, part := range parts {
-+		if part == "" {
-+			continue
-+		}
-+		if current == "" {
-+			current = part
-+		} else {
-+			current = filepath.Join(current, part)
-+		}
-+		abs := filepath.Join(base, current)
-+		if _, err := os.Stat(abs); os.IsNotExist(err) {
-+			if err := os.Mkdir(abs, 0o755); err != nil {
-+				return nil, err
-+			}
-+			created = append(created, current)
-+		}
-+	}
-+	return created, nil
-+}
-+
-+// runSQLite executes sql against dbPath using the system sqlite3 binary.
++// runSQLite executes sql against dbPath. It uses the sqlite3 that comes with macOS,
++// not one from PATH, and doesn't read the user's ~/.sqliterc.
 +func runSQLite(ctx context.Context, dbPath, sql string) error {
-+	cmd := exec.CommandContext(ctx, "sqlite3", dbPath, sql)
++	cmd := exec.CommandContext(ctx, "/usr/bin/sqlite3", "-init", "/dev/null", "-bail", dbPath)
++	// On stdin, because -bail doesn't stop at a failed statement in an argument.
++	cmd.Stdin = strings.NewReader(sql)
 +	out, err := cmd.CombinedOutput()
 +	if err != nil {
 +		return fmt.Errorf("sqlite3: %w: %s", err, strings.TrimSpace(string(out)))
@@ -479,22 +509,26 @@ index 00000000..4cee6dbf
 +	return "'" + strings.ReplaceAll(s, "'", "''") + "'"
 +}
 +
-+// ValidateTCCPermissions reports a preset name that has no built-in entries.
++// ErrUnknownTCCPreset is returned for a preset name that has no built-in entries.
++var ErrUnknownTCCPreset = errors.New("unknown TCC preset")
++
++// ValidateTCCPermissions returns ErrUnknownTCCPreset for a preset name that has no
++// built-in entries.
 +func ValidateTCCPermissions(perms []limatype.TCCPermission) error {
 +	for _, p := range perms {
 +		if _, ok := tccPresets[p.Preset]; !ok {
-+			return fmt.Errorf("unknown TCC preset %q; available: %s",
-+				p.Preset, strings.Join(slices.Sorted(maps.Keys(tccPresets)), ", "))
++			return fmt.Errorf("%w %#q; available: %s",
++				ErrUnknownTCCPreset, p.Preset, strings.Join(slices.Sorted(maps.Keys(tccPresets)), ", "))
 +		}
 +	}
 +	return nil
 +}
 diff --git pkg/guestpatch/macos/tcc_darwin_test.go pkg/guestpatch/macos/tcc_darwin_test.go
 new file mode 100644
-index 00000000..28113442
+index 00000000..d7ae3371
 --- /dev/null
 +++ pkg/guestpatch/macos/tcc_darwin_test.go
-@@ -0,0 +1,47 @@
+@@ -0,0 +1,127 @@
 +// SPDX-FileCopyrightText: Copyright The Lima Authors
 +// SPDX-License-Identifier: Apache-2.0
 +
@@ -502,9 +536,15 @@ index 00000000..28113442
 +
 +import (
 +	"encoding/binary"
++	"os"
++	"os/exec"
++	"path/filepath"
++	"strings"
 +	"testing"
 +
 +	"gotest.tools/v3/assert"
++
++	"github.com/lima-vm/lima/v2/pkg/limatype"
 +)
 +
 +// decodeIdentifierAnchorApple decodes a code requirement blob of the form
@@ -542,6 +582,80 @@ index 00000000..28113442
 +	// Expected values: `codesign -dr - <binary>` in the guest.
 +	assert.Equal(t, decodeIdentifierAnchorApple(t, csreqSSHDKeygen), "com.apple.sshd-keygen-wrapper")
 +}
++
++func TestPatchTCC(t *testing.T) {
++	perms := []limatype.TCCPermission{
++		{Preset: "sshd-full-disk-access"},
++		{Preset: "lima-guestagent-full-disk-access"},
++	}
++	const wantRows = `kTCCServiceSystemPolicyAllFiles|/Volumes/cidata/lima-guestagent|1|2|4|1|NULL|UNUSED
++kTCCServiceSystemPolicyAllFiles|/usr/libexec/sshd-keygen-wrapper|1|2|4|1|X'fade0c000000003c0000000100000006000000020000001d636f6d2e6170706c652e737368642d6b657967656e2d7772617070657200000000000003'|UNUSED`
++	const selectRows = `SELECT service, client, client_type, auth_value, auth_reason, auth_version,
++		quote(csreq), indirect_object_identifier FROM access ORDER BY client`
++
++	query := func(t *testing.T, db, sql string) string {
++		t.Helper()
++		out, err := exec.CommandContext(t.Context(), "/usr/bin/sqlite3", "-init", "/dev/null", "-bail", db, sql).CombinedOutput()
++		assert.NilError(t, err, string(out))
++		return strings.TrimSpace(string(out))
++	}
++	// newVolume returns a volume root with the directory that comes with macOS.
++	newVolume := func(t *testing.T) (mnt, db string) {
++		t.Helper()
++		mnt = t.TempDir()
++		assert.NilError(t, os.MkdirAll(filepath.Join(mnt, "Library/Application Support"), 0o755))
++		return mnt, filepath.Join(mnt, tccDir, "TCC.db")
++	}
++	check := func(t *testing.T, mnt, db, wantVersion string) {
++		t.Helper()
++		paths, err := patchTCC(t.Context(), mnt, perms)
++		assert.NilError(t, err)
++		assert.DeepEqual(t, paths, []string{tccDir, filepath.Join(tccDir, "TCC.db")})
++		assert.Assert(t, strings.EqualFold(query(t, db, selectRows), wantRows))
++		assert.Equal(t, query(t, db, "SELECT value FROM admin WHERE key = 'version'"), wantVersion)
++		assert.Equal(t, query(t, db, "PRAGMA integrity_check"), "ok")
++		for path, mode := range map[string]os.FileMode{filepath.Dir(db): 0o755, db: 0o644} {
++			fi, err := os.Stat(path)
++			assert.NilError(t, err)
++			assert.Equal(t, fi.Mode().Perm(), mode, path)
++		}
++	}
++
++	t.Run("new database, then again after a failed patch", func(t *testing.T) {
++		mnt, db := newVolume(t)
++		check(t, mnt, db, "30")
++		check(t, mnt, db, "30")
++	})
++	t.Run("existing newer database", func(t *testing.T) {
++		mnt, db := newVolume(t)
++		assert.NilError(t, os.Mkdir(filepath.Dir(db), 0o700))
++		query(t, db, tccSchema+`
++			UPDATE admin SET value = 37;
++			ALTER TABLE access ADD COLUMN added_later INTEGER;
++			INSERT INTO access (service, client, client_type, auth_value, auth_reason, auth_version)
++				VALUES ('other', 'other', 1, 0, 4, 1);`)
++		_, err := patchTCC(t.Context(), mnt, perms)
++		assert.NilError(t, err)
++		assert.Equal(t, query(t, db, "SELECT value FROM admin WHERE key = 'version'"), "37")
++		assert.Equal(t, query(t, db, "SELECT count(*) FROM access"), "3")
++	})
++	t.Run("failed insert changes nothing", func(t *testing.T) {
++		mnt, db := newVolume(t)
++		assert.NilError(t, os.Mkdir(filepath.Dir(db), 0o755))
++		query(t, db, "CREATE TABLE access (service TEXT NOT NULL, required_later TEXT NOT NULL)")
++		_, err := patchTCC(t.Context(), mnt, perms)
++		assert.ErrorContains(t, err, "failed to write the TCC database")
++		assert.Equal(t, query(t, db, "SELECT count(*) FROM sqlite_master WHERE type = 'table'"), "1")
++	})
++	t.Run("nothing to write", func(t *testing.T) {
++		mnt, db := newVolume(t)
++		paths, err := patchTCC(t.Context(), mnt, nil)
++		assert.NilError(t, err)
++		assert.Equal(t, len(paths), 0)
++		_, err = os.Stat(db)
++		assert.ErrorIs(t, err, os.ErrNotExist)
++	})
++}
 diff --git pkg/limatype/lima_yaml.go pkg/limatype/lima_yaml.go
 index 8c505e29..1963a6d7 100644
 --- pkg/limatype/lima_yaml.go
@@ -564,10 +678,10 @@ index 8c505e29..1963a6d7 100644
  
  func NewOS(osname string) OS {
 diff --git website/content/en/docs/usage/guests/macos.md website/content/en/docs/usage/guests/macos.md
-index e4d2022b..99e7fd5e 100644
+index e4d2022b..6fab2233 100644
 --- website/content/en/docs/usage/guests/macos.md
 +++ website/content/en/docs/usage/guests/macos.md
-@@ -133,6 +133,38 @@ For an existing instance, stop it and run `limactl edit --set '.video.display="h
+@@ -133,6 +133,48 @@ For an existing instance, stop it and run `limactl edit --set '.video.display="h
  A macOS 27.2.1 guest installs and boots with either value.
  `limactl screenshot` needs the window, so it is not available with `headless`.
  
@@ -589,7 +703,7 @@ index e4d2022b..99e7fd5e 100644
 +| Preset | Effect |
 +|--------|--------|
 +| `sshd-full-disk-access` | Full Disk Access for SSH sessions (`/usr/libexec/sshd-keygen-wrapper`), as "Allow full disk access for remote users" in System Settings |
-+| `lima-guestagent-full-disk-access` | Full Disk Access for the Lima guest agent on the cidata volume |
++| `lima-guestagent-full-disk-access` | Full Disk Access for the Lima guest agent (`/Volumes/cidata/lima-guestagent`) and what it starts, such as provisioning scripts |
 +
 +```yaml
 +osOpts:
@@ -598,10 +712,20 @@ index e4d2022b..99e7fd5e 100644
 +      - preset: sshd-full-disk-access
 +```
 +
++No preset is applied by default.
++
++Full Disk Access lets a process read data that macOS otherwise protects, such as
++Mail, Messages and Safari data, within the normal file permissions.
++`sshd-full-disk-access` gives this to every SSH login in the guest, including
++`limactl shell`. The guest agent's entry trusts whatever is at the path above.
++macOS 27 then ties it to the agent it first sees there, so it may stop working
++after a Lima upgrade changes the agent. To remove either one later, open System
++Settings in the guest and go to Privacy & Security > Full Disk Access.
++
 +Only these presets are supported. macOS keeps every entry written this way
 +but doesn't honor all of them (for example, an Accessibility entry for
 +Terminal has no effect on macOS 26 and 27 guests), so Lima only offers
-+entries that are known to work.
++entries that work on macOS 26 and 27 guests.
 +
  ## Caveats
  - No support for automatic port forwarding.

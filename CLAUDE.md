@@ -107,20 +107,14 @@ real update, not a copy):
 [sysutils/lima-devl/TODO.md](sysutils/lima-devl/TODO.md). Nothing goes
 upstream without the user's review.
 
-- [ ] P1 password commit `bbcf1ca5` (`macports/p1-port`, local only): needs
-  the user's sign-off and squashing into the P1 feature commit before any
-  PR. The wrong-owner/mode refusal path is untested and has no unit test.
-- [ ] 2.3.2-dev.20261224 (lima master `ce60afa1`, vz v4.0.0 from upstream; I1
-  and Z1 dropped) is on main (2026-12-27): builds on 15, 26 and 27, and the
-  macos-27 and macos-26 runner VMs were rebuilt with it and pass the guest
-  checks. Left: a macOS 15 guest (umac), if wanted.
-- [ ] Rebase the `upstream-pr/*` branches (B2, P1, users-before-mounts) onto
-  current lima master before any PR. A1 is done (`02378a11`, not pushed).
-- [ ] Auto-login: AkihiroSuda agreed to the idea on issue
-  [#5942](https://github.com/lima-vm/lima/issues/5942) (2026-12-04). The PR text
-  is drafted in the orac vault (`lima 5942 auto-login PR.md`). Branch rebased
-  and tested alone on a macOS 27 guest (2026-12-27). Left: an AI review in a
-  fresh session, then the user's review and sign-off.
+- [ ] 2.3.2-dev.20261224 with the reviewed patches (B2 r22, A1 r5, U1 r1, P1 r19) is
+  committed locally, not pushed. Installed on far-star 2026-12-27 from the local tree.
+  Left: the user's manual test, then push, CI on 15/26/27, and umac.
+- [ ] PRs: A1, users-before-mounts (U1), B2 and P1 each have a local branch, a fresh-session
+  review and a PR text in the orac vault (`Computer/blakeports/open/lima *.md`). Left: the
+  user reads each diff and text and signs off. Order: A1 and U1, then B2, then P1; A1 before
+  any macOS 27 setup screen fix.
+- [ ] B2 option shape: one boolean or the preset list. Decide before a PR.
 - [ ] Upstream, waiting for replies (none by 2026-12-26): issue
   [#5953](https://github.com/lima-vm/lima/issues/5953)
   (`suppressFirstLoginSetup` broken on 27) and the password reply on

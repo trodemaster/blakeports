@@ -1,17 +1,33 @@
 # P1 flow: macOS 27 guest provisioning with a moved home
 
-How Lima creates the user of a macOS 27+ guest with Apple's guest provisioning, as of
-P1 r16 (2026-11-27). P1 is automatic and has no config. The branch is lima
-`macports/p1-port`, which is also the upstream PR branch `upstream-pr/p1-guest-provisioning`:
+How Lima creates the user of a macOS 27+ guest with Apple's guest provisioning. P1 is
+automatic and has no config. The branch is lima `macports/p1-port`, which is also the
+upstream PR branch `upstream-pr/p1-guest-provisioning`. TODO.md has the current commits.
 
-| Commit | Patch | What | Standalone branch on master |
-|---|---|---|---|
-| `ac0824b6` | Z1, patch-11 | move to Code-Hex/vz v4 main (untagged) | `macports/vz4-upstream` |
-| `aeead930` | B2, patch-06 | TCC presets (`osOpts.Darwin.tccPermissions`) | `upstream-pr/b2-tcc` |
-| `47139482` | A1, patch-08 | `osOpts.Darwin.autoLogin` | `upstream-pr/a1-auto-login` |
-| `b20677de` | P1, patch-12 | refactor: `installUserFiles` out of `createUser` | — |
-| `109e55e8` | P1, patch-12 | fix: create users before mounts | `upstream-pr/users-before-mounts` |
-| `1a0cbeff` | P1, patch-12 | guest provisioning | — |
+## What changed in r19 (2026-12-27)
+
+**This replaces what the rest of this file says about state files, the password and
+interrupted boots.** The rest describes r16; the reasons for moving the home still hold.
+
+- **One state file on each side.** Host: `vz-guest-password` (0600, kept). Guest:
+  `/private/var/db/lima-guest-provisioning-password` (root, 0600), written by the disk
+  patch and removed as the last setup step. While it exists, the agent repeats the setup.
+  The `vz-guest-provisioning` marker and the `guest-provisioning` cidata file are gone,
+  and P1 no longer changes `pkg/cidata`.
+- **The provisioning options are passed at every start.** macOS ignores them once it has a
+  user, but accepts them again after a cut-off first boot. Seen on 27.3.1: a boot without
+  them stayed without a user, and the next boot with them set everything up.
+- **The home is only used if it is a real directory owned by the user.** Before, after a
+  badly timed interruption, `/Users/<user>` could be the symlink to the host's home, and
+  Lima wrote `~/.ssh/authorized_keys` and `password` through it (a writable home mount only).
+- An interruption between the move and the account record is repaired on the next boot.
+- No mounts are set up and no boot scripts run until the user is ready, because a script could
+  create `user.home` first. If something else is at `user.home` anyway, the home stays at
+  `/Users/<user>` with a warning, so SSH still works.
+- An empty `vz-guest-password` counts as no guest provisioning. A host older than 27 starts
+  the guest without the options, with a warning.
+- `user.shell` is applied; a missing parent of `user.home` is created; the wait for Setup
+  Assistant is 5 minutes, below the 10 that `limactl start` waits.
 
 A code walkthrough, in reading order, is in [P1-CODE-GUIDE.md](P1-CODE-GUIDE.md).
 

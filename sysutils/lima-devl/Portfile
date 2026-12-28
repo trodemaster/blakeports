@@ -13,11 +13,12 @@ homepage            https://lima-vm.io
 
 # Patch revisions — increment when a patch is regenerated against new upstream
 set w1_rev  8
-set b2_rev  21
-set a1_rev  4
-set p1_rev  18
+set b2_rev  22
+set a1_rev  5
+set u1_rev  1
+set p1_rev  19
 
-description         Lima ${version} | W1:r${w1_rev} B2:r${b2_rev} A1:r${a1_rev} P1:r${p1_rev} | off: B4, M1 (G1, G3, G4, B1, V1, I1, Z1 upstream)
+description         Lima ${version} | W1:r${w1_rev} B2:r${b2_rev} A1:r${a1_rev} U1:r${u1_rev} P1:r${p1_rev} | off: B4, M1 (G1, G3, G4, B1, V1, I1, Z1 upstream)
 
 long_description    {*}${description}
 
@@ -34,13 +35,14 @@ checksums           rmd160  035bce001d0ee627be9decf40ec140c5c94f157e \
                     size    2554307
 
 # Standard patches (shared with the upstream lima port)
-# Feature patches (upstream PR candidates, applied in dependency order)
-# macOS 27 guest provisioning (P1) builds on B2 and A1, applied last
+# Feature patches: one per upstream PR, applied in dependency order
+# macOS 27 guest provisioning (P1) builds on B2, A1 and U1, applied last
 patchfiles          patch-Makefile.diff \
                     patch-usrlocalgo.diff \
                     patch-03-w1-windows-edition-detection.diff \
                     patch-06-b2-tcc.diff \
                     patch-08-a1-auto-login.diff \
+                    patch-09-u1-users-before-mounts.diff \
                     patch-12-p1-guest-provisioning.diff
 
 build.cmd           make

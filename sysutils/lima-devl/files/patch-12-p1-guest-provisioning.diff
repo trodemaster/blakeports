@@ -1,69 +1,5 @@
-diff --git pkg/cidata/cidata.go pkg/cidata/cidata.go
-index cdee236b..cbec6203 100644
---- pkg/cidata/cidata.go
-+++ pkg/cidata/cidata.go
-@@ -133,11 +133,21 @@ func templateArgs(ctx context.Context, bootScripts bool, instDir, name string, i
- 	archive := "nerdctl-full.tgz"
- 	var darwinOpts limatype.DarwinOpts
- 	var guestOSVersion, guestOSBuildVersion string
-+	var guestProvisioning bool
- 	if *instConfig.OS == limatype.DARWIN {
- 		if err := limayaml.Convert(instConfig.OsOpts[limatype.DARWIN], &darwinOpts, "osOpts.Darwin"); err != nil {
- 			return nil, err
- 		}
- 		guestOSVersion, guestOSBuildVersion = store.ReadGuestOSVersion(instDir)
-+		// The vz driver writes this file when Setup Assistant creates the user from
-+		// VZMacGuestProvisioningOptions on the first boot (macOS 27 or later). It is
-+		// kept, so that a later boot can still adopt the account if the first one
-+		// was interrupted. Only its presence goes on cidata, never its content.
-+		if _, err := os.Stat(filepath.Join(instDir, filenames.VzGuestPassword)); err == nil {
-+			guestProvisioning = true
-+		} else if !errors.Is(err, os.ErrNotExist) {
-+			return nil, err
-+		}
- 	}
- 	var suppressFirstLoginSetupPlist string
- 	if darwinOpts.SuppressFirstLoginSetupPlist != nil {
-@@ -179,6 +189,7 @@ func templateArgs(ctx context.Context, bootScripts bool, instDir, name string, i
- 		AutoLogin:                    darwinOpts.AutoLogin != nil && *darwinOpts.AutoLogin,
- 		GuestOSVersion:               guestOSVersion,
- 		GuestOSBuildVersion:          guestOSBuildVersion,
-+		GuestProvisioning:            guestProvisioning,
- 	}
- 
- 	firstUsernetIndex := limayaml.FirstUsernetIndex(instConfig)
-@@ -470,6 +481,17 @@ func GenerateISO9660(ctx context.Context, drv driver.Driver, instDir, name strin
- 			Reader: strings.NewReader(""),
- 		})
- 	}
-+	if args.GuestProvisioning {
-+		// Presence of this empty file (not any cloud-config key) tells the guest agent
-+		// that Setup Assistant creates the user from VZMacGuestProvisioningOptions, so
-+		// it must adopt that account instead of creating one. The password is not on
-+		// cidata, which every user in the guest can read; see
-+		// filenames.GuestProvisioningPasswordPath.
-+		layout = append(layout, iso9660util.Entry{
-+			Path:   "guest-provisioning",
-+			Reader: strings.NewReader(""),
-+		})
-+	}
- 
- 	driverScripts, err := drv.BootScripts(ctx)
- 	if err != nil {
-diff --git pkg/cidata/template.go pkg/cidata/template.go
-index 623d2acc..dec2cefa 100644
---- pkg/cidata/template.go
-+++ pkg/cidata/template.go
-@@ -147,6 +147,7 @@ type TemplateArgs struct {
- 	AutoLogin                       bool   // macOS guests only
- 	GuestOSVersion                  string // macOS guests only: restore-image OS version, e.g. "27.0.0"; empty otherwise
- 	GuestOSBuildVersion             string // macOS guests only: restore-image build, e.g. "26A428"; empty otherwise
-+	GuestProvisioning               bool   // macOS guests only: Setup Assistant creates the user from guest provisioning; the password is not on cidata, see filenames.GuestProvisioningPasswordPath
- }
- 
- func (t *TemplateArgs) generateWindowsInitialPassword() error {
 diff --git pkg/driver/vz/vm_darwin.go pkg/driver/vz/vm_darwin.go
-index c811f931..ff884ec9 100644
+index c811f931..6549562c 100644
 --- pkg/driver/vz/vm_darwin.go
 +++ pkg/driver/vz/vm_darwin.go
 @@ -129,6 +129,12 @@ func startVM(ctx context.Context, inst *limatype.Instance, sshLocalPort int, onV
@@ -79,7 +15,7 @@ index c811f931..ff884ec9 100644
  	// Register before Start so that no state change is missed.
  	// vz drops a notification when the channel is full, so give it some room.
  	stateCh := make(chan vz.VirtualMachineState, 16)
-@@ -138,12 +144,18 @@ func startVM(ctx context.Context, inst *limatype.Instance, sshLocalPort int, onV
+@@ -138,7 +144,7 @@ func startVM(ctx context.Context, inst *limatype.Instance, sshLocalPort int, onV
  		return nil, nil, nil, err
  	}
  
@@ -88,17 +24,6 @@ index c811f931..ff884ec9 100644
  	if err != nil {
  		stopStateNotify()
  		retainedFDs.CloseAll()
- 		return nil, nil, nil, err
- 	}
-+	if len(startOpts) > 0 {
-+		// macOS only evaluates guest provisioning on the first boot after installation.
-+		if err := os.Remove(filepath.Join(inst.Dir, filenames.VzGuestProvisioning)); err != nil {
-+			logrus.WithError(err).Warn("Failed to remove the guest provisioning marker")
-+		}
-+	}
- 
- 	wrapper := &virtualMachineWrapper{VirtualMachine: machine, stopped: false}
- 	signals := newStartSignals()
 diff --git pkg/driver/vz/vm_darwin_amd64.go pkg/driver/vz/vm_darwin_amd64.go
 index b11a4ae5..233667b3 100644
 --- pkg/driver/vz/vm_darwin_amd64.go
@@ -112,27 +37,29 @@ index b11a4ae5..233667b3 100644
 +	return nil, nil
 +}
 diff --git pkg/driver/vz/vm_darwin_arm64.go pkg/driver/vz/vm_darwin_arm64.go
-index 98946b56..527ea111 100644
+index 98946b56..e39a51c6 100644
 --- pkg/driver/vz/vm_darwin_arm64.go
 +++ pkg/driver/vz/vm_darwin_arm64.go
-@@ -186,3 +186,40 @@ func installMacOS(ctx context.Context, vm *vz.VirtualMachine, ipsw string) error
+@@ -186,3 +186,46 @@ func installMacOS(ctx context.Context, vm *vz.VirtualMachine, ipsw string) error
  	}
  	return nil
  }
 +
-+// guestProvisioningStartOptions returns the start options that make Setup
-+// Assistant create the Lima user on this boot, if prepareGuestProvisioning marked
-+// the instance for guest provisioning and it has not been started yet.
++// guestProvisioningStartOptions returns the start options that make Setup Assistant
++// create the Lima user, if prepareGuestProvisioning chose guest provisioning for this
++// instance. They are passed at every start: macOS ignores them once it has a user, and
++// still uses them after a first boot that was interrupted before that.
 +func guestProvisioningStartOptions(inst *limatype.Instance) ([]vz.VirtualMachineStartOption, error) {
-+	if _, err := os.Stat(filepath.Join(inst.Dir, filenames.VzGuestProvisioning)); err != nil {
++	pw, err := os.ReadFile(filepath.Join(inst.Dir, filenames.VzGuestPassword))
++	if err != nil {
 +		if errors.Is(err, fs.ErrNotExist) {
 +			return nil, nil
 +		}
 +		return nil, err
 +	}
-+	pw, err := os.ReadFile(filepath.Join(inst.Dir, filenames.VzGuestPassword))
-+	if err != nil {
-+		return nil, err
++	if len(pw) == 0 {
++		// Writing the file failed, so the disk was patched without guest provisioning.
++		return nil, nil
 +	}
 +	username := *inst.Config.User.Name
 +	fullName := *inst.Config.User.Comment
@@ -148,16 +75,72 @@ index 98946b56..527ea111 100644
 +		// The guest agent enables sshd itself, as for older guests.
 +		vz.WithGuestRemoteLogin(false),
 +	)
++	if errors.Is(err, vz.ErrUnsupportedOSVersion) {
++		// The instance was created on a newer host. Its user exists unless it was
++		// never started there.
++		logrus.Warn("Not passing the guest provisioning options, which need a macOS 27 host")
++		return nil, nil
++	}
 +	if err != nil {
-+		// vz returns ErrUnsupportedOSVersion on hosts older than macOS 27;
-+		// prepareGuestProvisioning should already have skipped those.
 +		return nil, fmt.Errorf("failed to create guest provisioning options: %w", err)
 +	}
-+	logrus.Infof("Provisioning guest user %#q on first boot", username)
++	logrus.Debugf("Passing guest provisioning options for user %#q", username)
 +	return []vz.VirtualMachineStartOption{vz.WithGuestProvisioningOptions(opts)}, nil
 +}
+diff --git pkg/driver/vz/vm_darwin_arm64_test.go pkg/driver/vz/vm_darwin_arm64_test.go
+new file mode 100644
+index 00000000..9e62875b
+--- /dev/null
++++ pkg/driver/vz/vm_darwin_arm64_test.go
+@@ -0,0 +1,46 @@
++// SPDX-FileCopyrightText: Copyright The Lima Authors
++// SPDX-License-Identifier: Apache-2.0
++
++//go:build darwin && !no_vz
++
++package vz
++
++import (
++	"os"
++	"path/filepath"
++	"testing"
++
++	"gotest.tools/v3/assert"
++
++	"github.com/lima-vm/lima/v2/pkg/limatype"
++	"github.com/lima-vm/lima/v2/pkg/limatype/filenames"
++	"github.com/lima-vm/lima/v2/pkg/osutil"
++)
++
++func TestGuestProvisioningStartOptions(t *testing.T) {
++	inst := &limatype.Instance{Dir: t.TempDir(), Config: &limatype.LimaYAML{
++		User: limatype.User{Name: new("lima"), Comment: new("")},
++	}}
++	pwFile := filepath.Join(inst.Dir, filenames.VzGuestPassword)
++
++	// Not chosen, or the password could not be written.
++	for _, write := range []bool{false, true} {
++		if write {
++			assert.NilError(t, os.WriteFile(pwFile, nil, 0o600))
++		}
++		opts, err := guestProvisioningStartOptions(inst)
++		assert.NilError(t, err)
++		assert.Equal(t, len(opts), 0)
++	}
++
++	hostVersion, err := osutil.ProductVersion()
++	assert.NilError(t, err)
++	want := 1
++	if hostVersion.Major < 27 {
++		want = 0
++	}
++	assert.NilError(t, os.WriteFile(pwFile, []byte("password"), 0o600))
++	opts, err := guestProvisioningStartOptions(inst)
++	assert.NilError(t, err)
++	assert.Equal(t, len(opts), want)
++}
 diff --git pkg/driver/vz/vz_driver_darwin.go pkg/driver/vz/vz_driver_darwin.go
-index 3f3b35f0..bbb98122 100644
+index dfbd01a4..a21a478b 100644
 --- pkg/driver/vz/vz_driver_darwin.go
 +++ pkg/driver/vz/vz_driver_darwin.go
 @@ -15,6 +15,8 @@ import (
@@ -185,48 +168,40 @@ index 3f3b35f0..bbb98122 100644
  )
  
  var knownYamlProperties = []string{
-@@ -438,7 +442,17 @@ func (l *LimaVzDriver) CreateDisk(ctx context.Context) error {
+@@ -442,7 +446,12 @@ func (l *LimaVzDriver) CreateDisk(ctx context.Context) error {
  			if err != nil {
  				return err
  			}
 -			if err := macos.Patch(ctx, disk, tccPerms); err != nil {
-+			opts := macos.PatchOptions{
-+				GuestProvisioning: osutil.FileExists(filepath.Join(l.Instance.Dir, filenames.VzGuestProvisioning)),
++			// Empty unless prepareGuestProvisioning chose guest provisioning.
++			guestPassword, err := os.ReadFile(filepath.Join(l.Instance.Dir, filenames.VzGuestPassword))
++			if err != nil && !errors.Is(err, os.ErrNotExist) {
++				return err
 +			}
-+			if opts.GuestProvisioning {
-+				pw, err := os.ReadFile(filepath.Join(l.Instance.Dir, filenames.VzGuestPassword))
-+				if err != nil {
-+					return err
-+				}
-+				opts.GuestPassword = string(pw)
-+			}
-+			if err := macos.Patch(ctx, disk, tccPerms, opts); err != nil {
++			if err := macos.Patch(ctx, disk, tccPerms, string(guestPassword)); err != nil {
  				return err
  			}
  			if err := os.WriteFile(patchedMarker, []byte{}, 0o644); err != nil {
-@@ -455,6 +469,7 @@ func (l *LimaVzDriver) CreateDisk(ctx context.Context) error {
+@@ -459,6 +468,7 @@ func (l *LimaVzDriver) CreateDisk(ctx context.Context) error {
  // The function creates the following files:
  // - `image.ipsw`: hardlink to `image` (".ipsw" suffix is required by VZMacOSInstaller)
  // - `disk`: raw or ASIF disk (ASIF requires macOS 26+)
-+// - `vz-guest-provisioning` and `vz-guest-password`: only for a macOS 27+ guest on a macOS 27+ host, see prepareGuestProvisioning
++// - `vz-guest-password`: only for a macOS 27+ guest on a macOS 27+ host, see prepareGuestProvisioning
  //
  // After successful installation, `image.ipsw` and `image` are removed.
  func (l *LimaVzDriver) createDiskMacOSGuest(ctx context.Context) error {
-@@ -507,6 +522,68 @@ func (l *LimaVzDriver) createDiskMacOSGuest(ctx context.Context) error {
+@@ -511,6 +521,62 @@ func (l *LimaVzDriver) createDiskMacOSGuest(ctx context.Context) error {
  		}
  	}
  
 +	return l.prepareGuestProvisioning()
 +}
 +
-+// prepareGuestProvisioning marks a freshly installed macOS guest for guest
-+// provisioning on its first boot when both host and guest are macOS 27 or later.
-+// Setup Assistant then creates the user account from VZMacGuestProvisioningOptions
-+// instead of the guest agent creating it with sysadminctl.
-+// The empty vz-guest-provisioning marker is removed after the first start, which
-+// is the only one that passes the provisioning options. vz-guest-password holds
-+// the account's initial password and is kept, so that a later boot can still
-+// adopt the account if the first one was interrupted.
++// prepareGuestProvisioning chooses guest provisioning for a freshly installed macOS
++// guest when both host and guest are macOS 27 or later. Setup Assistant then creates the
++// user account from VZMacGuestProvisioningOptions on the first boot, instead of the guest
++// agent creating it with sysadminctl.
++// The choice is recorded by vz-guest-password, which holds the account's initial password.
 +func (l *LimaVzDriver) prepareGuestProvisioning() error {
 +	hostVersion, err := osutil.ProductVersion()
 +	if err != nil {
@@ -250,10 +225,7 @@ index 3f3b35f0..bbb98122 100644
 +	if err != nil {
 +		return fmt.Errorf("failed to generate password: %w", err)
 +	}
-+	if err := os.WriteFile(filepath.Join(l.Instance.Dir, filenames.VzGuestPassword), []byte(pw), 0o600); err != nil {
-+		return err
-+	}
-+	return os.WriteFile(filepath.Join(l.Instance.Dir, filenames.VzGuestProvisioning), nil, 0o644)
++	return os.WriteFile(filepath.Join(l.Instance.Dir, filenames.VzGuestPassword), []byte(pw), 0o600)
 +}
 +
 +var errGuestProvisioningNeedsNewerHost = errors.New("the host must be macOS 27 or later to provision a macOS 27 or later guest")
@@ -282,11 +254,11 @@ index 3f3b35f0..bbb98122 100644
  }
  
 diff --git pkg/driver/vz/vz_driver_darwin_test.go pkg/driver/vz/vz_driver_darwin_test.go
-index 1be1f44a..dc7c20c7 100644
+index a353a444..eed83426 100644
 --- pkg/driver/vz/vz_driver_darwin_test.go
 +++ pkg/driver/vz/vz_driver_darwin_test.go
-@@ -167,3 +167,31 @@ osOpts:
- 		assert.NilError(t, err)
+@@ -175,3 +175,31 @@ osOpts:
+ 		assert.ErrorContains(t, drv.Validate(t.Context()), "osOpts.Darwin")
  	})
  }
 +
@@ -318,11 +290,14 @@ index 1be1f44a..dc7c20c7 100644
 +	assert.Assert(t, errors.Is(guestProvisioningSkipReason(26, "27.0.0"), errGuestProvisioningNeedsNewerHost))
 +}
 diff --git pkg/guestagent/fakecloudinit/fakecloudinit_darwin.go pkg/guestagent/fakecloudinit/fakecloudinit_darwin.go
-index b2cfcc25..4fa2a385 100644
+index 714a8b35..ef3d20a7 100644
 --- pkg/guestagent/fakecloudinit/fakecloudinit_darwin.go
 +++ pkg/guestagent/fakecloudinit/fakecloudinit_darwin.go
-@@ -16,13 +16,16 @@ import (
+@@ -14,15 +14,19 @@ import (
+ 	"os/exec"
+ 	"os/user"
  	"path/filepath"
++	"slices"
  	"strconv"
  	"strings"
 +	"syscall"
@@ -338,72 +313,63 @@ index b2cfcc25..4fa2a385 100644
  	"github.com/lima-vm/lima/v2/pkg/osutil"
  )
  
-@@ -107,21 +110,26 @@ func processUserData(ctx context.Context, mnt string) error {
- 	if userData.PackageRebootIfRequired {
- 		logrus.Warn("package_reboot_if_required is not implemented")
+@@ -38,7 +42,11 @@ func Run(ctx context.Context) error {
+ 	if err := processUserData(ctx, mnt); err != nil {
+ 		errs = append(errs, fmt.Errorf("failed to process user data: %w", err))
  	}
--	for _, m := range userData.Mounts {
--		if err = mountFSTabEntry(m); err != nil {
--			errs = append(errs, fmt.Errorf("failed to mount fstab entry %v: %w", m, err))
--		}
--	}
- 	if userData.Timezone != "" {
- 		if err = setTimezone(ctx, userData.Timezone); err != nil {
- 			errs = append(errs, fmt.Errorf("failed to set timezone: %w", err))
- 		}
+-	if err := runBootScripts(ctx); err != nil {
++	if osutil.FileExists(filenames.GuestProvisioningPasswordPath) {
++		// The user isn't set up yet, see createUser. The scripts need the user, and
++		// could create user.home before the home is moved there.
++		logrus.Warn("Skipping the boot scripts until the user is set up")
++	} else if err := runBootScripts(ctx); err != nil {
+ 		errs = append(errs, fmt.Errorf("failed to run boot scripts: %w", err))
  	}
-+	// Create the users before mounting: a mount is a symlink created without its
-+	// parent directories, so a mount point inside a user's home needs the home.
+ 	return errors.Join(errs...)
+@@ -114,12 +122,21 @@ func processUserData(ctx context.Context, mnt string) error {
+ 	}
+ 	// Create the users before mounting: a mount is a symlink created without its
+ 	// parent directories, so a mount point inside a user's home needs the home.
 +	// On macOS 27 and later, Setup Assistant also creates the home at /Users/<user>,
 +	// where the host home is mounted by default, and the guest agent must move it
-+	// to user.home before that path becomes a mount.
++	// to user.home before that path becomes a mount. So if that isn't done yet, there
++	// are no mounts until the next boot has finished it.
++	mounts := userData.Mounts
  	for _, u := range userData.Users {
  		if err := createUser(ctx, &u, mnt); err != nil {
  			errs = append(errs, fmt.Errorf("failed to create user %#q: %w", u.Name, err))
++			if osutil.FileExists(filenames.GuestProvisioningPasswordPath) {
++				logrus.Warnf("Skipping the mounts until user %#q is set up", u.Name)
++				mounts = nil
++			}
  		}
  	}
-+	for _, m := range userData.Mounts {
-+		if err = mountFSTabEntry(m); err != nil {
-+			errs = append(errs, fmt.Errorf("failed to mount fstab entry %v: %w", m, err))
-+		}
-+	}
- 	for _, entry := range userData.WriteFiles {
- 		if err := writeFiles(ctx, entry); err != nil {
- 			errs = append(errs, fmt.Errorf("failed to write file for path %#q: %w", entry.Path, err))
-@@ -337,6 +345,32 @@ func createUser(ctx context.Context, u *cloudinittypes.User, mnt string) error {
+-	for _, m := range userData.Mounts {
++	for _, m := range mounts {
+ 		if err = mountFSTabEntry(m); err != nil {
+ 			errs = append(errs, fmt.Errorf("failed to mount fstab entry %v: %w", m, err))
+ 		}
+@@ -339,6 +356,19 @@ func createUser(ctx context.Context, u *cloudinittypes.User, mnt string) error {
  	if homedir == "" {
  		return fmt.Errorf("homedir is required for user %#q", u.Name)
  	}
 +	// With VZMacGuestProvisioningOptions (macOS 27+), Setup Assistant creates the
-+	// user on the first boot, so adopt that account instead of creating one.
-+	// Presence of guest-provisioning on the cidata volume is what signals this;
-+	// see GenerateISO9660. The password is not on cidata, which every user in the
-+	// guest can read: the disk patch leaves it in a root-only file instead.
-+	if osutil.FileExists(filepath.Join(mnt, "guest-provisioning")) {
-+		// The marker stays on cidata on later boots. The account is set up once
-+		// Lima's authorized_keys is in place (the home may already exist before
-+		// that: Setup Assistant creates it). Until then, for example when the first
-+		// boot was interrupted after Setup Assistant created the account, adopt it.
-+		if osutil.FileExists(filepath.Join(homedir, ".ssh", "authorized_keys")) {
-+			logrus.Debugf("user %#q is already set up, skipping", u.Name)
-+			removeGuestProvisioningPassword()
-+			return nil
-+		}
-+		pw, err := readGuestProvisioningPassword()
-+		if err != nil {
++	// user, so adopt that account instead of creating one. The disk patch leaves the
++	// password in a file that is removed only when the account is completely set up,
++	// so a boot that was interrupted is finished on the next one.
++	pwPath := filenames.GuestProvisioningPasswordPath
++	if pw, err := os.ReadFile(pwPath); err == nil {
++		if err := adoptProvisionedUser(ctx, u, mnt, string(pw)); err != nil {
 +			return err
 +		}
-+		if err := adoptProvisionedUser(ctx, u, mnt, pw); err != nil {
-+			return err
-+		}
-+		// The password is now in the user's home and kcpassword; the file has done its job.
-+		removeGuestProvisioningPassword()
-+		return nil
++		return os.Remove(pwPath)
++	} else if !errors.Is(err, os.ErrNotExist) {
++		return err
 +	}
  	if osutil.FileExists(homedir) {
  		logrus.Debugf("homedir %#q already exists, skipping user creation for user %#q", homedir, u.Name)
  		return nil
-@@ -411,23 +445,213 @@ func createUser(ctx context.Context, u *cloudinittypes.User, mnt string) error {
+@@ -413,23 +443,265 @@ func createUser(ctx context.Context, u *cloudinittypes.User, mnt string) error {
  		return fmt.Errorf("failed to execute command %v: %w (output=%#q)", cmd.Args, err, output)
  	}
  
@@ -415,49 +381,47 @@ index b2cfcc25..4fa2a385 100644
 +	return nil
 +}
 +
++// dsUser is a local directory services user.
++type dsUser struct {
++	uid     int
++	homedir string
++	shell   string
++}
++
 +// adoptProvisionedUser waits for Setup Assistant to create the user from
 +// VZMacGuestProvisioningOptions, then installs Lima's files into that account.
-+// Setup Assistant always creates the home at /Users/<user>, so it is moved to
-+// user.home (default /Users/<user>.guest) when they differ.
++// Every step can be repeated, in case an earlier boot was interrupted.
 +func adoptProvisionedUser(ctx context.Context, u *cloudinittypes.User, mnt, pw string) error {
 +	logrus.Infof("Waiting for Setup Assistant to create user %#q from guest provisioning", u.Name)
-+	var (
-+		uid     int
-+		homedir string
-+	)
-+	if err := waitFor(ctx, 10*time.Minute, func() (err error) {
-+		uid, homedir, err = lookupDSUser(ctx, u.Name)
-+		return err
-+	}); err != nil {
-+		return fmt.Errorf("user %#q was not created by Setup Assistant: %w", u.Name, err)
-+	}
-+	// Setup Assistant writes .AppleSetupDone when it finishes, after it has
-+	// created the home. Wait for it even if the home stays where it is, so that
-+	// Lima's files are not written while Setup Assistant is still working.
-+	if err := waitFor(ctx, 10*time.Minute, func() error {
++	// Setup Assistant writes .AppleSetupDone when it finishes, after it has created
++	// the account and its home. The timeout is shorter than the 10 minutes that
++	// limactl start waits for SSH, so that the error is logged before that.
++	var dsu dsUser
++	if err := waitFor(ctx, 5*time.Minute, func() (err error) {
++		if dsu, err = lookupDSUser(ctx, u.Name); err != nil {
++			return err
++		}
 +		if !osutil.FileExists("/var/db/.AppleSetupDone") {
 +			return errors.New("setup assistant has not finished")
 +		}
 +		return nil
 +	}); err != nil {
-+		return err
++		return fmt.Errorf("user %#q was not created by Setup Assistant: %w", u.Name, err)
 +	}
-+	if u.UID != "" && u.UID != strconv.Itoa(uid) {
-+		logrus.Warnf("Requested UID %s for user %#q, but Setup Assistant assigned UID %d; using the actual UID", u.UID, u.Name, uid)
++	if u.UID != "" && u.UID != strconv.Itoa(dsu.uid) {
++		logrus.Warnf("Requested UID %s for user %#q, but Setup Assistant assigned UID %d; using the actual UID", u.UID, u.Name, dsu.uid)
 +	}
-+	if filepath.Clean(homedir) != filepath.Clean(u.Homedir) {
-+		if err := moveProvisionedHome(ctx, u.Name, uid, homedir, u.Homedir); err != nil {
-+			// The boot scripts use user.home, so make it lead to the account's home.
-+			logrus.WithError(err).Warnf("Keeping home %#q created by Setup Assistant; linking %#q to it", homedir, u.Homedir)
-+			if err := os.Symlink(homedir, u.Homedir); err != nil && !errors.Is(err, os.ErrExist) {
-+				return fmt.Errorf("failed to link %#q to %#q: %w", u.Homedir, homedir, err)
-+			}
-+		} else {
-+			homedir = u.Homedir
++	if u.Shell != "" && u.Shell != dsu.shell {
++		if err := setDSUserAttr(ctx, u.Name, "UserShell", u.Shell); err != nil {
++			logrus.WithError(err).Warnf("Failed to set the shell of user %#q; keeping %#q", u.Name, dsu.shell)
 +		}
 +	}
++	homedir, err := moveProvisionedHome(ctx, u.Name, dsu, u.Homedir)
++	if err != nil {
++		return err
++	}
 +	if _, statErr := os.Stat(filepath.Join(mnt, "setup-assistant.plist")); statErr == nil {
-+		if err := suppressFirstLoginScreens(ctx, mnt, uid, homedir); err != nil {
++		if err := suppressFirstLoginScreens(ctx, mnt, dsu.uid, homedir); err != nil {
 +			logrus.WithError(err).Warnf("Failed to suppress first-login screens for user %#q", u.Name)
 +		}
 +	}
@@ -465,34 +429,103 @@ index b2cfcc25..4fa2a385 100644
 +	if err := os.Chmod(homedir, 0o700); err != nil {
 +		return fmt.Errorf("failed to chmod %#q: %w", homedir, err)
 +	}
-+	if err := installUserFiles(u, uid, homedir, pw); err != nil {
++	if err := installUserFiles(u, dsu.uid, homedir, pw); err != nil {
 +		return err
 +	}
 +	logrus.Infof("Adopted user %#q created by Setup Assistant (uid %d, home %#q). The password is stored in %#q",
-+		u.Name, uid, homedir, filepath.Join(homedir, "password"))
-+	// The provisioning options leave automatic login off (see moveProvisionedHome),
-+	// so turn it on here, after the home has moved, as for a sysadminctl-created user.
++		u.Name, dsu.uid, homedir, filepath.Join(homedir, "password"))
++	// The provisioning options leave automatic login off, because the home can only be
++	// moved while the user is logged out, so turn it on here.
 +	maybeEnableAutoLogin(ctx, mnt, u.Name, pw)
 +	return nil
 +}
 +
-+// moveProvisionedHome moves the home directory Setup Assistant created (always
-+// /Users/<name>; VZMacGuestProvisioningOptions cannot choose it) to the Lima home.
-+// The caller waits for Setup Assistant to finish. The home is only moved while
-+// nothing runs as the user, since a logged-in session keeps using the old path.
-+// The vz driver turns automatic login off in the provisioning options so the
-+// user stays logged out.
-+func moveProvisionedHome(ctx context.Context, name string, uid int, src, dst string) error {
-+	// Setup Assistant leaves a background launchd session running for the new
-+	// user (cfprefsd, secd, lsd, trustd, distnoted, ...) although nobody has
-+	// logged in; those processes keep the old home open. End that session.
-+	userDomain := "user/" + strconv.Itoa(uid)
-+	cmd := exec.CommandContext(ctx, "launchctl", "bootout", userDomain)
++// moveProvisionedHome moves the home directory of a user that Setup Assistant created
++// (always /Users/<name>; VZMacGuestProvisioningOptions cannot choose it) to dst, and
++// returns where the home is. If it cannot be moved, it stays where it is and dst becomes
++// a symlink to it, because the boot scripts use dst.
++//
++// It never returns a path that isn't a real directory owned by the user: /Users/<name>
++// can also be a symlink to the home of the host user.
++func moveProvisionedHome(ctx context.Context, name string, dsu dsUser, dst string) (string, error) {
++	src := filepath.Clean(dsu.homedir)
++	dst = filepath.Clean(dst)
++	if src == dst {
++		return dst, checkHome(dst, dsu.uid)
++	}
++	if srcErr := checkHome(src, dsu.uid); srcErr != nil {
++		// An earlier boot may have stopped after the move, before the account record
++		// was changed.
++		if err := checkHome(dst, dsu.uid); err != nil {
++			return "", fmt.Errorf("no usable home for user %#q: %w", name, errors.Join(srcErr, err))
++		}
++		logrus.Infof("Home of user %#q was already moved to %#q", name, dst)
++		return dst, setDSUserAttr(ctx, name, "NFSHomeDirectory", dst)
++	}
++	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
++		return "", err
++	}
++	if err := endUserSession(ctx, dsu.uid); err != nil {
++		linkHome(src, dst, err)
++		return src, nil
++	}
++	if _, err := os.Lstat(dst); !errors.Is(err, os.ErrNotExist) {
++		linkHome(src, dst, fmt.Errorf("%#q already exists", dst))
++		return src, nil
++	}
++	logrus.Infof("Moving home of user %#q from %#q to %#q", name, src, dst)
++	if err := os.Rename(src, dst); err != nil {
++		linkHome(src, dst, err)
++		return src, nil
++	}
++	if err := setDSUserAttr(ctx, name, "NFSHomeDirectory", dst); err != nil {
++		if rerr := os.Rename(dst, src); rerr != nil {
++			// The next boot finds the home at dst and tries the account record again.
++			return "", errors.Join(err, rerr)
++		}
++		linkHome(src, dst, err)
++		return src, nil
++	}
++	return dst, nil
++}
++
++// checkHome returns an error unless dir is a real directory, not a symlink, owned by uid.
++func checkHome(dir string, uid int) error {
++	fi, err := os.Lstat(dir)
++	if err != nil {
++		return err
++	}
++	if !fi.IsDir() {
++		return fmt.Errorf("%#q is not a directory (mode %v)", dir, fi.Mode().Type())
++	}
++	if st, ok := fi.Sys().(*syscall.Stat_t); !ok || int(st.Uid) != uid {
++		return fmt.Errorf("%#q is not owned by uid %d", dir, uid)
++	}
++	return nil
++}
++
++// linkHome makes dst lead to the home at src, which could not be moved because of reason.
++func linkHome(src, dst string, reason error) {
++	logrus.WithError(reason).Warnf("Keeping home %#q created by Setup Assistant; linking %#q to it", src, dst)
++	if target, err := os.Readlink(dst); err == nil && target == src {
++		return
++	}
++	if err := os.Symlink(src, dst); err != nil {
++		// Something else is at dst. The user can still log in with the home at src.
++		logrus.WithError(err).Warnf("Failed to link %#q to %#q", dst, src)
++	}
++}
++
++// endUserSession ends the background launchd session that Setup Assistant leaves
++// running for the new user (cfprefsd, secd, lsd, trustd, distnoted, ...) although nobody
++// has logged in, and waits for its processes to exit. They keep the old home open.
++func endUserSession(ctx context.Context, uid int) error {
++	cmd := exec.CommandContext(ctx, "launchctl", "bootout", "user/"+strconv.Itoa(uid))
 +	logrus.Infof("Executing command: %v", cmd.Args)
 +	if output, err := cmd.CombinedOutput(); err != nil {
 +		logrus.WithError(err).Warnf("Failed to end the launchd session of uid %d (output=%#q)", uid, output)
 +	}
-+	if err := waitFor(ctx, time.Minute, func() error {
++	return waitFor(ctx, time.Minute, func() error {
 +		// pgrep exits 1 when no process matches.
 +		out, err := exec.CommandContext(ctx, "pgrep", "-l", "-U", strconv.Itoa(uid)).Output()
 +		if err == nil {
@@ -502,37 +535,17 @@ index b2cfcc25..4fa2a385 100644
 +			return nil
 +		}
 +		return err
-+	}); err != nil {
-+		return err
-+	}
-+	if fi, err := os.Lstat(src); err != nil {
-+		return err
-+	} else if !fi.IsDir() {
-+		return fmt.Errorf("%#q is not a directory (mode %v)", src, fi.Mode().Type())
-+	}
-+	if _, err := os.Lstat(dst); !errors.Is(err, os.ErrNotExist) {
-+		return fmt.Errorf("%#q already exists", dst)
-+	}
-+	logrus.Infof("Moving home of user %#q from %#q to %#q", name, src, dst)
-+	if err := os.Rename(src, dst); err != nil {
-+		return err
-+	}
-+	cmd = exec.CommandContext(ctx, "dscl", ".", "-create", "/Users/"+name, "NFSHomeDirectory", dst)
++	})
++}
++
++// setDSUserAttr sets an attribute of a local directory services user.
++func setDSUserAttr(ctx context.Context, name, attr, value string) error {
++	cmd := exec.CommandContext(ctx, "dscl", ".", "-create", "/Users/"+name, attr, value)
 +	if output, err := cmd.CombinedOutput(); err != nil {
-+		if rerr := os.Rename(dst, src); rerr != nil {
-+			logrus.WithError(rerr).Errorf("Failed to move %#q back to %#q", dst, src)
-+		}
 +		return fmt.Errorf("failed to execute command %v: %w (output=%#q)", cmd.Args, err, output)
 +	}
 +	if output, err := exec.CommandContext(ctx, "dscacheutil", "-flushcache").CombinedOutput(); err != nil {
 +		logrus.WithError(err).Warnf("Failed to flush the directory services cache (output=%#q)", output)
-+	}
-+	_, got, err := lookupDSUser(ctx, name)
-+	if err != nil {
-+		return err
-+	}
-+	if got != dst {
-+		return fmt.Errorf("directory services still reports home %#q for user %#q", got, name)
 +	}
 +	return nil
 +}
@@ -540,6 +553,7 @@ index b2cfcc25..4fa2a385 100644
 +// waitFor calls check every 2 seconds until it returns nil or timeout passes.
 +func waitFor(ctx context.Context, timeout time.Duration, check func() error) error {
 +	deadline := time.Now().Add(timeout)
++	nextLog := time.Now().Add(time.Minute)
 +	for {
 +		err := check()
 +		if err == nil {
@@ -547,6 +561,10 @@ index b2cfcc25..4fa2a385 100644
 +		}
 +		if time.Now().After(deadline) {
 +			return fmt.Errorf("gave up after %v: %w", timeout, err)
++		}
++		if time.Now().After(nextLog) {
++			logrus.WithError(err).Info("Still waiting")
++			nextLog = nextLog.Add(time.Minute)
 +		}
 +		select {
 +		case <-ctx.Done():
@@ -556,18 +574,18 @@ index b2cfcc25..4fa2a385 100644
 +	}
 +}
 +
-+// lookupDSUser returns the UID and home directory of a local directory services user.
-+func lookupDSUser(ctx context.Context, name string) (uid int, homedir string, err error) {
-+	out, err := exec.CommandContext(ctx, "dscl", ".", "-read", "/Users/"+name, "UniqueID", "NFSHomeDirectory").Output()
++// lookupDSUser returns a local directory services user.
++func lookupDSUser(ctx context.Context, name string) (dsUser, error) {
++	out, err := exec.CommandContext(ctx, "dscl", ".", "-read", "/Users/"+name, "UniqueID", "NFSHomeDirectory", "UserShell").Output()
 +	if err != nil {
-+		return 0, "", fmt.Errorf("user %#q not found in directory services: %w", name, err)
++		return dsUser{}, fmt.Errorf("user %#q not found in directory services: %w", name, err)
 +	}
 +	attrs := parseDSCLRead(string(out))
-+	uid, err = strconv.Atoi(attrs["UniqueID"])
++	uid, err := strconv.Atoi(attrs["UniqueID"])
 +	if err != nil || attrs["NFSHomeDirectory"] == "" {
-+		return 0, "", fmt.Errorf("failed to parse directory services record for user %#q (output=%#q)", name, out)
++		return dsUser{}, fmt.Errorf("failed to parse directory services record for user %#q (output=%#q)", name, out)
 +	}
-+	return uid, attrs["NFSHomeDirectory"], nil
++	return dsUser{uid: uid, homedir: attrs["NFSHomeDirectory"], shell: attrs["UserShell"]}, nil
 +}
 +
 +// parseDSCLRead parses the output of `dscl . -read <path> <attr>...` for
@@ -622,7 +640,7 @@ index b2cfcc25..4fa2a385 100644
  			return fmt.Errorf("failed to chown %#q for user %#q: %w", f, u.Name, err)
  		}
  	}
-@@ -436,7 +660,6 @@ func createUser(ctx context.Context, u *cloudinittypes.User, mnt string) error {
+@@ -438,7 +710,6 @@ func createUser(ctx context.Context, u *cloudinittypes.User, mnt string) error {
  			return fmt.Errorf("failed to write sudoers file for user %#q: %w", u.Name, err)
  		}
  	}
@@ -630,49 +648,47 @@ index b2cfcc25..4fa2a385 100644
  	return nil
  }
  
-@@ -582,3 +805,37 @@ func runBootScripts(ctx context.Context) error {
- 	}
- 	return errors.Join(errs...)
+@@ -489,8 +760,7 @@ func enableAutoLogin(ctx context.Context, name, pw string) error {
+ 	return nil
  }
-+
-+// readGuestProvisioningPassword reads the password the disk patch left at
-+// filenames.GuestProvisioningPasswordPath. /private/var/tmp is writable by every
-+// user, so it refuses a file that is not a regular file, not owned by root, not
-+// mode 0600 or has other links, rather than trust a password someone else planted.
-+func readGuestProvisioningPassword() (string, error) {
-+	path := filenames.GuestProvisioningPasswordPath
-+	fi, err := os.Lstat(path)
-+	if err != nil {
-+		return "", fmt.Errorf("failed to find the guest provisioning password: %w", err)
+ 
+-// writeSudoers appends a sudoers entry for the given user.
+-// writeSudoers is expected be called only once on creating the user account.
++// writeSudoers appends a sudoers entry for the given user, unless it is already there.
+ func writeSudoers(userName, sudo string) error {
+ 	if strings.Contains(sudo, "\n") {
+ 		return errors.New("sudo field must not contain newline characters")
+@@ -499,11 +769,15 @@ func writeSudoers(userName, sudo string) error {
+ 		return fmt.Errorf("failed to create /etc/sudoers.d directory: %w", err)
+ 	}
+ 	sudoersPath := "/etc/sudoers.d/90-cloud-init-users"
++	entry := userName + " " + sudo + "\n"
++	if b, err := os.ReadFile(sudoersPath); err == nil && slices.Contains(slices.Collect(strings.Lines(string(b))), entry) {
++		return nil
 +	}
-+	st, ok := fi.Sys().(*syscall.Stat_t)
-+	if !ok || !fi.Mode().IsRegular() || fi.Mode().Perm() != 0o600 || st.Uid != 0 || st.Nlink != 1 {
-+		return "", fmt.Errorf("refusing %#q: it must be a regular file owned by root with mode 0600 and one link (mode %v, uid %d, links %d)",
-+			path, fi.Mode(), st.Uid, st.Nlink)
-+	}
-+	b, err := os.ReadFile(path)
-+	if err != nil {
-+		return "", err
-+	}
-+	if len(b) == 0 {
-+		return "", fmt.Errorf("%#q is empty", path)
-+	}
-+	return string(b), nil
-+}
-+
-+// removeGuestProvisioningPassword deletes the file readGuestProvisioningPassword
-+// reads. It is called once the password has been stored for the user, and on later
-+// boots in case an earlier one was interrupted before it could.
-+func removeGuestProvisioningPassword() {
-+	if err := os.Remove(filenames.GuestProvisioningPasswordPath); err != nil && !errors.Is(err, os.ErrNotExist) {
-+		logrus.WithError(err).Warnf("Failed to remove %#q", filenames.GuestProvisioningPasswordPath)
-+	}
-+}
+ 	f, err := os.OpenFile(sudoersPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o400)
+ 	if err != nil {
+ 		return fmt.Errorf("failed to open sudoers file %#q: %w", sudoersPath, err)
+ 	}
+-	if _, err = fmt.Fprintf(f, "%s %s\n", userName, sudo); err != nil {
++	if _, err = f.WriteString(entry); err != nil {
+ 		_ = f.Close()
+ 		return fmt.Errorf("failed to write to sudoers file %#q for user %#q: %w", sudoersPath, userName, err)
+ 	}
 diff --git pkg/guestagent/fakecloudinit/fakecloudinit_darwin_test.go pkg/guestagent/fakecloudinit/fakecloudinit_darwin_test.go
-index d59bd418..b9eba1b0 100644
+index a94b76b1..d4a90960 100644
 --- pkg/guestagent/fakecloudinit/fakecloudinit_darwin_test.go
 +++ pkg/guestagent/fakecloudinit/fakecloudinit_darwin_test.go
-@@ -26,3 +26,37 @@ func TestEncodeKCPassword(t *testing.T) {
+@@ -5,6 +5,8 @@ package fakecloudinit
+ 
+ import (
+ 	"encoding/hex"
++	"os"
++	"path/filepath"
+ 	"testing"
+ 
+ 	"gotest.tools/v3/assert"
+@@ -28,3 +30,157 @@ func TestEncodeKCPassword(t *testing.T) {
  		})
  	}
  }
@@ -710,8 +726,128 @@ index d59bd418..b9eba1b0 100644
 +		})
 +	}
 +}
++
++func TestMoveProvisionedHome(t *testing.T) {
++	uid := os.Getuid()
++	// setup puts stubs of the commands that need root or a real account first in PATH, and
++	// returns the paths of the homes. dscl logs its arguments and exits with dsclExit.
++	setup := func(t *testing.T, dsclExit string) (src, dst, dsclLog string) {
++		t.Helper()
++		dir := t.TempDir()
++		bin := filepath.Join(dir, "bin")
++		assert.NilError(t, os.Mkdir(bin, 0o755))
++		dsclLog = filepath.Join(dir, "dscl.log")
++		for name, script := range map[string]string{
++			"dscl":        "echo \"$@\" >>'" + dsclLog + "'; exit " + dsclExit,
++			"dscacheutil": "exit 0",
++			"launchctl":   "exit 0",
++			"pgrep":       "exit 1", // no process is running as the user
++		} {
++			assert.NilError(t, os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+script+"\n"), 0o755))
++		}
++		t.Setenv("PATH", bin+":/usr/bin:/bin")
++		return filepath.Join(dir, "Users/lima"), filepath.Join(dir, "Users/lima.guest"), dsclLog
++	}
++	mkHome := func(t *testing.T, dir string) {
++		t.Helper()
++		assert.NilError(t, os.MkdirAll(dir, 0o755))
++		assert.NilError(t, os.WriteFile(filepath.Join(dir, "file"), nil, 0o644))
++	}
++	assertHome := func(t *testing.T, dir string) {
++		t.Helper()
++		assert.NilError(t, checkHome(dir, uid))
++		_, err := os.Stat(filepath.Join(dir, "file"))
++		assert.NilError(t, err)
++	}
++	assertDSCL := func(t *testing.T, dsclLog, dst string) {
++		t.Helper()
++		b, err := os.ReadFile(dsclLog)
++		assert.NilError(t, err)
++		assert.Equal(t, string(b), ". -create /Users/lima NFSHomeDirectory "+dst+"\n")
++	}
++
++	t.Run("moved", func(t *testing.T) {
++		src, dst, dsclLog := setup(t, "0")
++		mkHome(t, src)
++		got, err := moveProvisionedHome(t.Context(), "lima", dsUser{uid: uid, homedir: src}, dst)
++		assert.NilError(t, err)
++		assert.Equal(t, got, dst)
++		assertHome(t, dst)
++		assertDSCL(t, dsclLog, dst)
++	})
++	t.Run("parent of user.home is missing", func(t *testing.T) {
++		src, dst, _ := setup(t, "0")
++		mkHome(t, src)
++		dst = filepath.Join(filepath.Dir(dst), "ci/build")
++		got, err := moveProvisionedHome(t.Context(), "lima", dsUser{uid: uid, homedir: src}, dst)
++		assert.NilError(t, err)
++		assert.Equal(t, got, dst)
++		assertHome(t, dst)
++	})
++	t.Run("already at user.home", func(t *testing.T) {
++		src, _, _ := setup(t, "1")
++		mkHome(t, src)
++		got, err := moveProvisionedHome(t.Context(), "lima", dsUser{uid: uid, homedir: src}, src)
++		assert.NilError(t, err)
++		assert.Equal(t, got, src)
++	})
++	t.Run("interrupted between the move and the account record", func(t *testing.T) {
++		src, dst, dsclLog := setup(t, "0")
++		mkHome(t, dst)
++		got, err := moveProvisionedHome(t.Context(), "lima", dsUser{uid: uid, homedir: src}, dst)
++		assert.NilError(t, err)
++		assert.Equal(t, got, dst)
++		assertDSCL(t, dsclLog, dst)
++	})
++	t.Run("host home mounted at the old home", func(t *testing.T) {
++		src, dst, _ := setup(t, "0")
++		hostHome := filepath.Join(filepath.Dir(filepath.Dir(src)), "host")
++		mkHome(t, hostHome)
++		assert.NilError(t, os.Mkdir(filepath.Dir(src), 0o755))
++		assert.NilError(t, os.Symlink(hostHome, src))
++		// Without a home for the user, nothing may be written through the symlink.
++		got, err := moveProvisionedHome(t.Context(), "lima", dsUser{uid: uid, homedir: src}, dst)
++		assert.ErrorContains(t, err, "no usable home")
++		assert.Equal(t, got, "")
++		// With one, it is used.
++		mkHome(t, dst)
++		got, err = moveProvisionedHome(t.Context(), "lima", dsUser{uid: uid, homedir: src}, dst)
++		assert.NilError(t, err)
++		assert.Equal(t, got, dst)
++		assertHome(t, hostHome)
++	})
++	t.Run("account record cannot be changed", func(t *testing.T) {
++		src, dst, _ := setup(t, "1")
++		mkHome(t, src)
++		for range 2 { // the second time, the symlink is already there
++			got, err := moveProvisionedHome(t.Context(), "lima", dsUser{uid: uid, homedir: src}, dst)
++			assert.NilError(t, err)
++			assert.Equal(t, got, src)
++			assertHome(t, src)
++			target, err := os.Readlink(dst)
++			assert.NilError(t, err)
++			assert.Equal(t, target, src)
++		}
++	})
++	t.Run("something else at user.home", func(t *testing.T) {
++		src, dst, _ := setup(t, "0")
++		mkHome(t, src)
++		assert.NilError(t, os.Mkdir(dst, 0o755))
++		got, err := moveProvisionedHome(t.Context(), "lima", dsUser{uid: uid, homedir: src}, dst)
++		assert.NilError(t, err)
++		assert.Equal(t, got, src)
++		assertHome(t, src)
++	})
++	t.Run("home owned by someone else", func(t *testing.T) {
++		src, dst, _ := setup(t, "0")
++		mkHome(t, src)
++		_, err := moveProvisionedHome(t.Context(), "lima", dsUser{uid: uid + 1, homedir: src}, dst)
++		assert.ErrorContains(t, err, "no usable home")
++		assertHome(t, src)
++	})
++}
 diff --git pkg/guestpatch/macos/macos_darwin.go pkg/guestpatch/macos/macos_darwin.go
-index f782422a..cd4acef0 100644
+index 9ff6e6a5..51d3d910 100644
 --- pkg/guestpatch/macos/macos_darwin.go
 +++ pkg/guestpatch/macos/macos_darwin.go
 @@ -9,6 +9,8 @@ import (
@@ -723,33 +859,10 @@ index f782422a..cd4acef0 100644
  	"time"
  
  	"github.com/sirupsen/logrus"
-@@ -37,23 +39,63 @@ func attachImageWithRetry(ctx context.Context, disk string, retry int) (*asifuti
+@@ -37,23 +39,42 @@ func attachImageWithRetry(ctx context.Context, disk string, retry int) (*asifuti
  	return attached, err
  }
  
-+// PatchOptions configures Patch.
-+type PatchOptions struct {
-+	// GuestProvisioning prepares the disk for a macOS 27 or later guest whose user
-+	// account Setup Assistant creates from the VZMacGuestProvisioningOptions passed
-+	// at start. It leaves out the markers that skip Setup Assistant, so that it runs
-+	// on the first boot, and grants the guest agent Full Disk Access, which macOS
-+	// requires to move the home directory Setup Assistant creates (both renaming it
-+	// and changing NFSHomeDirectory fail with EPERM without it).
-+	GuestProvisioning bool
-+
-+	// GuestPassword is the initial password of the user Setup Assistant creates. It
-+	// is written to filenames.GuestProvisioningPasswordPath (root-owned, 0600) for
-+	// the guest agent to read on the first boot, instead of going on cidata, which
-+	// every user in the guest can read. Only used with GuestProvisioning.
-+	GuestPassword string
-+}
-+
-+// guestProvisioningTCCPermissions are added to the TCC permissions when
-+// PatchOptions.GuestProvisioning is set.
-+var guestProvisioningTCCPermissions = []limatype.TCCPermission{
-+	{Preset: "lima-guestagent-full-disk-access"},
-+}
-+
 +// setupAssistantMarkers are the files that make macOS skip Setup Assistant,
 +// relative to the Data volume root.
 +var setupAssistantMarkers = []string{
@@ -764,34 +877,37 @@ index f782422a..cd4acef0 100644
  // No sudo required.
 -func Patch(ctx context.Context, disk string, tccPerms []limatype.TCCPermission) error {
 -	tccPaths, err := patchWriteGuestFiles(ctx, disk, tccPerms)
-+func Patch(ctx context.Context, disk string, tccPerms []limatype.TCCPermission, opts PatchOptions) error {
-+	var markers []string
-+	if opts.GuestProvisioning {
-+		tccPerms = append(slices.Clone(tccPerms), guestProvisioningTCCPermissions...)
-+	} else {
-+		markers = setupAssistantMarkers
++//
++// A non-empty guestPassword means that Setup Assistant creates the user on the
++// first boot (macOS 27 or later), from the VZMacGuestProvisioningOptions passed at
++// start. Patch then leaves out the markers that skip Setup Assistant, writes the
++// password to filenames.GuestProvisioningPasswordPath for the guest agent, and gives
++// the agent Full Disk Access: without it, macOS refuses to move the home directory
++// that Setup Assistant creates.
++func Patch(ctx context.Context, disk string, tccPerms []limatype.TCCPermission, guestPassword string) error {
++	markers := setupAssistantMarkers
++	if guestPassword != "" {
++		markers = nil
++		tccPerms = append(slices.Clone(tccPerms), limatype.TCCPermission{Preset: "lima-guestagent-full-disk-access"})
 +	}
-+	var pw string
-+	if opts.GuestProvisioning {
-+		pw = opts.GuestPassword
-+	}
-+	tccPaths, err := patchWriteGuestFiles(ctx, disk, markers, tccPerms, pw)
++	paths, err := patchWriteGuestFiles(ctx, disk, markers, tccPerms, guestPassword)
  	if err != nil {
  		return err
  	}
 -	return patchFixOwnership(ctx, disk, tccPaths)
-+	return patchFixOwnership(ctx, disk, append(slices.Clone(markers), tccPaths...))
++	return patchFixOwnership(ctx, disk, append(slices.Clone(markers), paths...))
  }
  
  // patchWriteGuestFiles attaches the disk image, mounts the Data
  // volume with noowners, writes guest files, then detaches.
- // Returns the relative paths of any new filesystem entries created for TCC.
+-// Returns the relative paths of the TCC files, which need their ownership fixed.
 -func patchWriteGuestFiles(ctx context.Context, disk string, tccPerms []limatype.TCCPermission) ([]string, error) {
++// Returns the relative paths of the TCC and password files, which need their ownership fixed.
 +func patchWriteGuestFiles(ctx context.Context, disk string, markers []string, tccPerms []limatype.TCCPermission, guestPassword string) ([]string, error) {
  	attached, err := attachImageWithRetry(ctx, disk, 3)
  	if err != nil {
  		return nil, fmt.Errorf("failed to attach disk: %w", err)
-@@ -79,7 +121,7 @@ func patchWriteGuestFiles(ctx context.Context, disk string, tccPerms []limatype.
+@@ -79,7 +100,7 @@ func patchWriteGuestFiles(ctx context.Context, disk string, tccPerms []limatype.
  			logrus.WithError(err).Warnf("failed to remove mount point %#q", mnt)
  		}
  	}()
@@ -800,7 +916,7 @@ index f782422a..cd4acef0 100644
  }
  
  // patchFixOwnership attaches the disk image and patches APFS inode
-@@ -111,8 +153,6 @@ func patchFixOwnership(ctx context.Context, disk string, extraPaths []string) er
+@@ -111,8 +132,6 @@ func patchFixOwnership(ctx context.Context, disk string, extraPaths []string) er
  	// to load them, so we patch them to UID 0 / GID 0 directly.
  	containerDev := "/dev/r" + attached.Container
  	paths := []string{
@@ -809,19 +925,20 @@ index f782422a..cd4acef0 100644
  		"usr/local/sbin",
  		"usr/local/sbin/lima-macos-init.sh",
  		"Library/LaunchDaemons/io.lima-vm.lima-macos-init.plist",
-@@ -126,9 +166,9 @@ func patchFixOwnership(ctx context.Context, disk string, extraPaths []string) er
+@@ -126,9 +145,9 @@ func patchFixOwnership(ctx context.Context, disk string, extraPaths []string) er
  }
  
  // writeGuestFiles mounts the data volume with noowners and writes the
 -// LaunchDaemon plist, init script, setup markers, and optional TCC entries.
-+// LaunchDaemon plist, init script, the given setup markers, and optional TCC entries.
- // Returns relative paths of any newly created TCC filesystem entries.
+-// Returns the relative paths of the TCC files.
 -func writeGuestFiles(ctx context.Context, dataSliceDevice, mnt string, tccPerms []limatype.TCCPermission) ([]string, error) {
++// LaunchDaemon plist, init script, the given setup markers, and optional TCC entries.
++// Returns the relative paths of the TCC and password files.
 +func writeGuestFiles(ctx context.Context, dataSliceDevice, mnt string, markers []string, tccPerms []limatype.TCCPermission, guestPassword string) ([]string, error) {
  	// Mount with "noowners" so non-root users can write to the volume.
  	if err := osutil.Mount(ctx, "apfs", dataSliceDevice, mnt, []string{"noowners"}); err != nil {
  		return nil, err
-@@ -139,11 +179,8 @@ func writeGuestFiles(ctx context.Context, dataSliceDevice, mnt string, tccPerms
+@@ -139,11 +158,8 @@ func writeGuestFiles(ctx context.Context, dataSliceDevice, mnt string, tccPerms
  		}
  	}()
  
@@ -835,89 +952,128 @@ index f782422a..cd4acef0 100644
  		if err := osutil.Touch(file); err != nil {
  			return nil, fmt.Errorf("failed to touch %#q: %w", file, err)
  		}
-@@ -199,5 +236,40 @@ exec /Volumes/cidata/lima-guestagent fake-cloud-init
+@@ -195,9 +211,32 @@ exec /Volumes/cidata/lima-guestagent fake-cloud-init
+ 		return nil, err
+ 	}
+ 
+-	tccPaths, err := patchTCC(ctx, mnt, tccPerms)
++	paths, err := patchTCC(ctx, mnt, tccPerms)
  	if err != nil {
  		return nil, fmt.Errorf("failed to patch TCC database: %w", err)
  	}
+-	return tccPaths, nil
 +	if guestPassword != "" {
 +		pwPath, err := writeGuestPassword(mnt, guestPassword)
 +		if err != nil {
 +			return nil, err
 +		}
-+		tccPaths = append(tccPaths, pwPath)
++		paths = append(paths, pwPath)
 +	}
- 	return tccPaths, nil
- }
++	return paths, nil
++}
 +
 +// writeGuestPassword writes the initial password of the user Setup Assistant creates
 +// under the mounted Data volume and returns its path relative to the volume root,
-+// so that its ownership is changed to root with the other files. The mount is
-+// noowners, so the mode is set explicitly and the owner is fixed afterwards.
++// so that its ownership is changed to root with the other files.
 +func writeGuestPassword(mnt, password string) (string, error) {
 +	rel := strings.TrimPrefix(filenames.GuestProvisioningPasswordPath, "/")
 +	file := filepath.Join(mnt, rel)
-+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
++	// Left by an earlier patch that failed.
++	if err := os.Remove(file); err != nil && !errors.Is(err, os.ErrNotExist) {
 +		return "", err
 +	}
-+	// O_EXCL: never write through a path that already exists, such as a symlink.
-+	f, err := os.OpenFile(file, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-+	if err != nil {
-+		return "", fmt.Errorf("failed to create %#q: %w", file, err)
-+	}
-+	if _, err = f.WriteString(password); err != nil {
-+		f.Close()
-+		return "", fmt.Errorf("failed to write %#q: %w", file, err)
-+	}
-+	if err = f.Close(); err != nil {
-+		return "", err
-+	}
-+	if err = os.Chmod(file, 0o600); err != nil {
-+		return "", err
++	if err := os.WriteFile(file, []byte(password), 0o600); err != nil {
++		return "", fmt.Errorf("failed to write the guest password: %w", err)
 +	}
 +	return rel, nil
+ }
+diff --git pkg/guestpatch/macos/macos_darwin_test.go pkg/guestpatch/macos/macos_darwin_test.go
+new file mode 100644
+index 00000000..13bf3038
+--- /dev/null
++++ pkg/guestpatch/macos/macos_darwin_test.go
+@@ -0,0 +1,32 @@
++// SPDX-FileCopyrightText: Copyright The Lima Authors
++// SPDX-License-Identifier: Apache-2.0
++
++package macos
++
++import (
++	"os"
++	"path/filepath"
++	"testing"
++
++	"gotest.tools/v3/assert"
++
++	"github.com/lima-vm/lima/v2/pkg/limatype/filenames"
++)
++
++func TestWriteGuestPassword(t *testing.T) {
++	mnt := t.TempDir()
++	file := filepath.Join(mnt, filenames.GuestProvisioningPasswordPath)
++	assert.NilError(t, os.MkdirAll(filepath.Dir(file), 0o755))
++	// The second time is a retry after a patch that failed later on.
++	for _, pw := range []string{"first", "second"} {
++		rel, err := writeGuestPassword(mnt, pw)
++		assert.NilError(t, err)
++		assert.Equal(t, filepath.Join(mnt, rel), file)
++		b, err := os.ReadFile(file)
++		assert.NilError(t, err)
++		assert.Equal(t, string(b), pw)
++		fi, err := os.Stat(file)
++		assert.NilError(t, err)
++		assert.Equal(t, fi.Mode(), os.FileMode(0o600))
++	}
 +}
 diff --git pkg/limatype/filenames/filenames.go pkg/limatype/filenames/filenames.go
-index 30cc1f4b..d3004616 100644
+index 30cc1f4b..04e5e6a1 100644
 --- pkg/limatype/filenames/filenames.go
 +++ pkg/limatype/filenames/filenames.go
-@@ -75,6 +75,8 @@ const (
+@@ -75,6 +75,7 @@ const (
  	VzGuestOSVersion        = "vz-guest-os-version"       // macOS guests only; restore-image OS version, e.g. "27.0.0"
  	VzGuestOSBuildVersion   = "vz-guest-os-build-version" // macOS guests only; restore-image build, e.g. "26A428"
  	VzAux                   = "vz-aux"                    // macOS guests only
-+	VzGuestProvisioning     = "vz-guest-provisioning"     // macOS 27+ guests only; empty, present until the first start passes the guest provisioning options
-+	VzGuestPassword         = "vz-guest-password"         // macOS 27+ guests only; initial password of the user Setup Assistant creates
++	VzGuestPassword         = "vz-guest-password"         // macOS 27+ guests only; initial password of the user Setup Assistant creates; present if guest provisioning is used
  	VzEfi                   = "vz-efi"                    // efi variable store
  	QemuEfiCodeFD           = "qemu-efi-code.fd"          // efi code; not always created
  	AnsibleInventoryYAML    = "ansible-inventory.yaml"
-@@ -128,3 +130,10 @@ var NullifyOnClone = []string{
+@@ -128,3 +129,9 @@ var NullifyOnClone = []string{
  
  // TmpFileSuffixes is the list of the tmp file suffixes.
  var TmpFileSuffixes = []string{".pid", ".sock", ".tmp"}
 +
-+// GuestProvisioningPasswordPath is where the disk patch leaves the initial password
-+// of the user Setup Assistant creates, inside a macOS 27+ guest (root-owned, mode
-+// 0600). The guest agent reads it on the first boot and removes it afterwards.
-+// /private/var/tmp survives reboots; /private/tmp is cleared at every boot, so a
-+// file written there before the first boot would be gone before the agent runs.
-+const GuestProvisioningPasswordPath = "/private/var/tmp/lima-guest-provisioning-password"
++// GuestProvisioningPasswordPath is where the disk patch leaves the initial password of
++// the user Setup Assistant creates, inside a macOS 27+ guest (owned by root, mode 0600).
++// While it exists, the guest agent still has to set that user up; it removes the file as
++// its last step. Only root can write to the directory.
++const GuestProvisioningPasswordPath = "/private/var/db/lima-guest-provisioning-password"
 diff --git website/content/en/docs/dev/internals.md website/content/en/docs/dev/internals.md
-index b2808c7b..e2bf4324 100644
+index a2d130ad..d31d1c97 100644
 --- website/content/en/docs/dev/internals.md
 +++ website/content/en/docs/dev/internals.md
-@@ -76,6 +76,8 @@ VZ:
+@@ -76,6 +76,7 @@ VZ:
  - `vz-guest-os-version`: macOS version of the restore image a Mac VM was created from, e.g. `27.0.0` (written once, at create time)
  - `vz-guest-os-build-version`: build number of that restore image, e.g. `26A428`
  - `vz-aux`: Auxiliary storage for a Mac VM
-+- `vz-guest-provisioning`: empty marker of a macOS 27+ guest, present from create time until the first start passes the guest provisioning options
-+- `vz-guest-password`: initial password of the user Setup Assistant creates in a macOS 27+ guest
++- `vz-guest-password`: initial password of the user Setup Assistant creates in a macOS 27+ guest. Present only if guest provisioning is used; kept for the life of the instance
  - `vz-efi`: EFIVariable store file for a VM
  
  HCS:
 diff --git website/content/en/docs/usage/guests/macos.md website/content/en/docs/usage/guests/macos.md
-index c3f4702e..a053bf23 100644
+index 85a8a432..f8c6c76c 100644
 --- website/content/en/docs/usage/guests/macos.md
 +++ website/content/en/docs/usage/guests/macos.md
-@@ -188,6 +188,32 @@ login is not available while FileVault is on.
+@@ -160,7 +160,8 @@ osOpts:
+       - preset: sshd-full-disk-access
+ ```
+ 
+-No preset is applied by default.
++No preset is applied by default, except that Lima gives the guest agent Full Disk
++Access in guests that use [guest provisioning](#guest-provisioning).
+ 
+ Full Disk Access lets a process read data that macOS otherwise protects, such as
+ Mail, Messages and Safari data, within the normal file permissions.
+@@ -208,6 +209,35 @@ available while FileVault is on.
  
  **Default:** `false`
  
@@ -934,18 +1090,21 @@ index c3f4702e..a053bf23 100644
 +Nothing needs to be configured, and older guests are set up as before.
 +
 +Setup Assistant always creates the home directory at `/Users/<user.name>`, so on
-+the first boot the guest moves it to `user.home` (`/Users/<user.name>.guest` by
-+default, which cannot clash with the host home directory mounted in the guest)
-+before anyone logs in. macOS only lets a process with Full Disk Access move a
-+home directory, so Lima adds the
-+[`lima-guestagent-full-disk-access`](#pre-populating-tcc-permissions) TCC permission for these
-+guests. [`osOpts.Darwin.autoLogin`](#automatic-login) is turned on after the move,
-+as for older guests.
++the first boot the guest agent moves it to `user.home` (`/Users/<user.name>.guest`
++by default, which cannot clash with the host home directory mounted in the guest)
++before anyone logs in. [`osOpts.Darwin.autoLogin`](#automatic-login) is turned on
++after the move. Setup Assistant also chooses the UID, so `user.uid` has no effect.
 +
-+macOS only applies guest provisioning on the first boot after installation, so it
-+has no effect on existing instances. If that boot is interrupted after Setup
-+Assistant has created the account, the next boot moves the home and finishes the
-+setup. If it is interrupted before, delete the instance and create it again.
++macOS only lets a process with Full Disk Access move a home directory, so Lima gives
++the guest agent this permission in these guests, as with
++[`lima-guestagent-full-disk-access`](#pre-populating-tcc-permissions). It also
++covers the provisioning scripts that the agent starts, and stays after the move. To
++remove it, open System Settings in the guest and go to Privacy & Security > Full
++Disk Access.
++
++If the first boot is interrupted, the next one finishes the setup. Existing instances
++are not affected. The initial password is also kept on the host, in the
++`vz-guest-password` file of the instance directory, which only you can read.
 +
  ## Caveats
  - No support for automatic port forwarding.

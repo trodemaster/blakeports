@@ -1,7 +1,7 @@
 # lima-devl — Upstream PR & Port Tracking
 
 Status of feature patches carried by this port and their upstream submission.
-Patch revs: see `w1_rev` / `b2_rev` / `a1_rev` / `p1_rev` in the Portfile (B4 is parked, no `b4_rev`).
+Patch revs: see `w1_rev` / `b2_rev` / `a1_rev` / `u1_rev` / `p1_rev` in the Portfile (B4 is parked, no `b4_rev`).
 
 ## Feature status
 
@@ -11,7 +11,8 @@ Patch revs: see `w1_rev` / `b2_rev` / `a1_rev` / `p1_rev` in the Portfile (B4 is
 | B2 (`patch-06`) | TCC pre-seeding (`osOpts.Darwin.tccPermissions`, moved from `vmOpts.vz.guestPatch` in r14; sshd csreq fixed in r15, Terminal preset dropped and squashed in r16, presets only in r17, docs subsection in r18); branch `upstream-pr/b2-tcc` | ready for submission (B1 dependency now merged) |
 | B4 (`patch-10`) | `osOpts.darwin.clipboard` (VZ SPICE agent port, host side only) | **parked — likely unfixable from a CLI binary** (2026-07-11) |
 | M1 (`patch-09`) | ~~macOS 27 fakecloudinit workarounds~~ — **removed from port 2026-10-05** (beta-era; branch `macports/m1-fakecloudinit-macos27` kept in case any SA plist keys are still needed on 27 GA) | dropped |
-| A1 (`patch-08`) | `osOpts.Darwin.autoLogin` (opt-in bool): fakecloudinit writes `/etc/kcpassword` + loginwindow `autoLoginUser` for the user it creates (classic and P1 paths), from the second boot; signalled by an empty `auto-login` cidata file. Upstream issue **#5942 filed 2026-12-03** (PR body drafted, branch `upstream-pr/a1-auto-login` `02378a11` on master `ce60afa1` since 2026-12-27, not pushed); independent of vz v4, so it can go upstream before P1. Branch `feat/darwin-auto-login` (one commit on master) | **r2 2026-11-17**: E2E on a stock config (no lima_mac) auto-logs in from the 2nd boot; a password change breaks it (confirmed), docs say so |
+| A1 (`patch-08`) | `osOpts.Darwin.autoLogin` (opt-in bool): fakecloudinit writes `/etc/kcpassword` + loginwindow `autoLoginUser` for the user it creates (classic and P1 paths), from the second boot; signalled by an empty `auto-login` cidata file. Upstream issue **#5942 filed 2026-12-03** (PR body drafted, branch `upstream-pr/a1-auto-login` `fac4ac17` on master `ce60afa1` since 2026-12-27, not pushed); independent of vz v4, so it can go upstream before P1. Branch `feat/darwin-auto-login` (one commit on master) | **r2 2026-11-17**: E2E on a stock config (no lima_mac) auto-logs in from the 2nd boot; a password change breaks it (confirmed), docs say so |
+| U1 (`patch-09`) | macOS guest users are created before the mounts, so a mount inside the home works on the first boot. Split from P1 on 2026-12-27; branch `upstream-pr/users-before-mounts` | local, PR text drafted |
 | P1 (`patch-12`) | macOS 27 native guest provisioning, **automatic since r10** (no config): when host and guest are both 27+, Setup Assistant creates the user from `VZMacGuestProvisioningOptions` with a host-generated random password; the guest agent moves the home to `user.home` and sets the user up as for `sysadminctl`. Upstream issue #5516 (refactoring). PR branch `upstream-pr/p1-guest-provisioning` = port branch `macports/p1-port` (Z1 -> B2 -> A1 -> P1; P1 needs B2 for the guest agent's Full Disk Access; patch-12 = its P1 commit); r9 and earlier on `macports/p1-on-z1` | **r11 2026-11-17**: E2E on a stock config (host home mounted, no TCC presets) passes. **r14 2026-11-26**: password kept in `vz-guest-password` so an interrupted first boot can be finished (not guest-tested yet). **2026-12-03: approach posted as a comment on upstream issue #5516** (keeping the `.guest` home is what needs the agent's Full Disk Access; asked whether to open the PR before vz v4 is tagged). **r17 2026-12-06**: the password no longer goes on cidata (world-readable in the guest); the disk patch writes root-owned 0600 `/private/var/tmp/lima-guest-provisioning-password`, the agent `lstat`-checks, reads and deletes it after adopting, cidata has an empty `guest-provisioning` marker. Reply posted on #5516 2026-12-06. Verified on a `make rebuild-27` (runner online, file gone, no password on cidata); commit `23a2e96a` on `macports/p1-port` in lima-devl (local only; no sign-off yet, squash into the P1 feature commit before submitting; until then patch-12 = `p1-port~4..p1-port`). Still needs a tagged vz v4 (Z1); flow in [P1-FLOW.md](P1-FLOW.md) (r17) |
 | Z1 (`patch-11`) | ~~Move to `github.com/Code-Hex/vz/v4`~~ — **upstream made the same move to v4.0.0 (PR #5962, in v2.3.2)**, patch removed from port 2026-12-27 | done |
 | I1 (`patch-02`) | ~~macOS guest init script waits for `/Volumes/cidata/lima-guestagent`~~ — **merged upstream as PR #5941 (2026-12-04), in v2.3.1**, patch removed from port 2026-12-27 | done |
@@ -83,19 +84,37 @@ entirely (merged upstream, removed from `files/` and `patchfiles`).
 
 Port version 2.3.2-dev.20261224. I1 and Z1 dropped (both upstream now).
 
-- Stack `macports/p1-port` = `bbcf1ca5`: B2 `13665f20` → A1 `f09da824` → `73b97f74` →
-  `51ec18eb` → P1 `82349bd8` → password commit `bbcf1ca5`. Ranges: patch-06 =
-  `origin/master..p1-port~5`, patch-08 = `p1-port~5..~4`, patch-12 = `p1-port~4..p1-port`.
+- **Current stack** `macports/p1-port` = `6acfe624` (same as `upstream-pr/p1-guest-provisioning`),
+  one patch per upstream PR. Each patch has the same changes as its PR branch:
+
+  | Patch | Range | PR branch | Commit |
+  |---|---|---|---|
+  | patch-06 B2 | `origin/master..p1-port~4` | `upstream-pr/b2-tcc` | `289c9efe` |
+  | patch-08 A1 | `p1-port~4..~3` | `upstream-pr/a1-auto-login` | `fac4ac17` |
+  | patch-09 U1 | `p1-port~3..~2` | `upstream-pr/users-before-mounts` | `c37e5ee6` |
+  | patch-12 P1 | `p1-port~2..p1-port` | `upstream-pr/p1-guest-provisioning` (needs the other three) | `9c3d0505`, `6acfe624` |
+
+  Wanted order upstream: A1 and U1 first (independent), then B2, then P1. A1 goes in before
+  any setup screen fix for macOS 27. All of it is local; nothing is pushed.
 - W1 `feat/windows-wim-edition-detection` = `9a52a497`, rebased clean (patch-03 changed
   only in hunk positions).
 - Conflicts: B2 in the docs and `vz_driver_darwin_test.go` (both sides kept); P1 in
   `vm_darwin.go` (upstream's state channel kept, plus our `startOpts`).
-- Old tips: `backup/*-20261227`. The separate `upstream-pr/*` branches (A1, B2, P1,
-  users-before-mounts) are not rebased yet.
+- Old tips: `backup/*-20261227*`. All `upstream-pr/*` branches are rebased.
 - Patches apply without fuzz; build, vet and the tests of the touched packages pass. W1's
   ISO fixture tests pass on its branch only (a `.diff` can't carry the fixtures).
 - CI green on 15, 26 and 27 (runs 52182884291, 52183104626).
-- **macOS 27**, `make rebuild-27`, 15:16-15:25, limactl from the port's patches. Guest
+- **Reviewed in fresh sessions** (A1, U1, B2 and P1), findings applied: B2 r22, A1 r5, U1 r1
+  (new patch, was part of patch-12), P1 r19. golangci-lint 2.16.0: 0 issues on every branch.
+  - B2: Apple's sqlite3 only, one transaction, an existing database is kept, `apfs.Chown`
+    accepts a file that already has the owner (`com.apple.TCC` comes with macOS 27, owned by
+    root), and an unknown preset no longer stops an existing VM from starting.
+  - P1: see "What changed in r19" in P1-FLOW.md.
+  - **Open for Blake before a B2 PR:** one boolean (`sshFullDiskAccess`) instead of the preset
+    list, and whether the guest agent preset stays public. All reviews recommend the boolean.
+  - Follow-up, not started: a mount whose parent folder is missing in the guest fails on every
+    boot, for example `location: ~/src` without a `mountPoint`.
+- The first rebuilds, before those changes: **macOS 27**, `make rebuild-27`, 15:16-15:25, limactl from the port's patches. Guest
   27.3.1. P1 path: `Provisioning guest user blake on first boot`; home `/Users/blake.guest`,
   no `/Users/blake`; SecureToken ENABLED; auto-login on; sshd FDA works; password not on
   cidata and gone from `/private/var/tmp`. CI build on the new runner green (52187896015).
@@ -111,7 +130,20 @@ Port version 2.3.2-dev.20261224. I1 and Z1 dropped (both upstream now).
   warning): `Enabled automatic login ... from the next boot` on the first boot, console user
   `blake` from the second. Setup Assistant was running in that session, as expected without
   P1 (#5953). The runner then goes back to the full port build.
-- Not covered: a stock config, an interrupted first boot, a macOS 15 guest.
+- **Final build**, installed on far-star with `port install` (`limactl` 2.3.2-dev.20261224):
+  - Stock `template:macos-27` with `autoLogin: true`, first boot cut off right after the VM
+    started, and 2 s into the wait for Setup Assistant: the next start finished the setup
+    both times. Cut off during the home move: same, on the build before r19.
+  - Setup repeated on a finished guest: no change, one sudoers line, password file removed.
+  - `make rebuild-27`, 18:23-18:31: 27.3.1, home, SecureToken, sshd FDA, auto-login, no
+    Setup Assistant, and the same after a restart. Runner online.
+  - macOS 27 adds a cdhash csreq to the guest agent's TCC row (macOS 26 doesn't), so a new
+    agent may lose Full Disk Access after a Lima upgrade. Only a first boot needs it.
+  - `Failed to request shutdown via SSH` on stop is upstream's: the shutdown works, ssh just
+    ends with 255.
+  - `make rebuild-26`, 18:32-18:48: 26.7.5, set up the old way, same checks passed before and
+    after a restart. Runner online.
+- Not covered: a macOS 15 guest and a macOS 26 host with this build.
 
 ## Branch topology (as of 2026-07-30, master = e2f8093e)
 

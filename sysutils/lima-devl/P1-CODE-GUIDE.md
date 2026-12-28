@@ -1,5 +1,9 @@
 # Code guide: the macOS guest stack (A1, users-before-mounts, B2, P1)
 
+> **Out of date since r19 (2026-12-27).** This walks through r18: the line numbers, the
+> marker files and the cidata parts no longer match. Read
+> [What changed in r19](P1-FLOW.md#what-changed-in-r19-2026-12-27) first.
+
 A reading guide for reviewing the lima changes yourself before any PR. It follows the
 order the PRs would go upstream, and inside each one the order the code runs. The
 design history and test results are in [P1-FLOW.md](P1-FLOW.md) and [TODO.md](TODO.md);

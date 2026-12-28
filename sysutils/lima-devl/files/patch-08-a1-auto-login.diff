@@ -25,6 +25,81 @@ index b8844d4f..cdee236b 100644
  
  	driverScripts, err := drv.BootScripts(ctx)
  	if err != nil {
+diff --git pkg/cidata/cidata_test.go pkg/cidata/cidata_test.go
+index 795ad7c2..ac148614 100644
+--- pkg/cidata/cidata_test.go
++++ pkg/cidata/cidata_test.go
+@@ -4,17 +4,25 @@
+ package cidata
+ 
+ import (
++	"context"
++	"errors"
+ 	"fmt"
+ 	"io"
++	"io/fs"
+ 	"net"
+ 	"net/url"
++	"os"
++	"path/filepath"
+ 	"strings"
+ 	"testing"
+ 
+ 	"gotest.tools/v3/assert"
+ 
++	"github.com/lima-vm/lima/v2/pkg/driver"
+ 	"github.com/lima-vm/lima/v2/pkg/iso9660util"
+ 	"github.com/lima-vm/lima/v2/pkg/limatype"
++	"github.com/lima-vm/lima/v2/pkg/limatype/filenames"
++	"github.com/lima-vm/lima/v2/pkg/limayaml"
+ 	"github.com/lima-vm/lima/v2/pkg/networks"
+ )
+ 
+@@ -160,3 +168,44 @@ func TestAppendDriverBootScripts(t *testing.T) {
+ 	_, err = appendDriverBootScripts(nil, map[string][]byte{"a/b/c.sh": nil})
+ 	assert.ErrorContains(t, err, "invalid boot script filename")
+ }
++
++// noBootScriptsDriver implements only what GenerateISO9660 calls.
++type noBootScriptsDriver struct {
++	driver.Driver
++}
++
++func (noBootScriptsDriver) BootScripts(context.Context) (map[string][]byte, error) {
++	return nil, nil
++}
++
++func TestGenerateISO9660AutoLogin(t *testing.T) {
++	// The SSH key is generated in LIMA_HOME.
++	t.Setenv("LIMA_HOME", t.TempDir())
++	for _, tc := range []struct {
++		name   string
++		os     string
++		osOpts string
++		want   bool
++	}{
++		{"enabled", "Darwin", "osOpts: {Darwin: {autoLogin: true}}", true},
++		{"disabled", "Darwin", "osOpts: {Darwin: {autoLogin: false}}", false},
++		{"unset", "Darwin", "", false},
++		{"Linux guest", "Linux", "osOpts: {Darwin: {autoLogin: true}}", false},
++	} {
++		t.Run(tc.name, func(t *testing.T) {
++			instDir := t.TempDir()
++			y := fmt.Sprintf("vmType: vz\nmountType: virtiofs\nos: %s\narch: aarch64\nimages: [{location: /dummy, arch: aarch64}]\nssh: {loadDotSSHPubKeys: false}\n%s\n", tc.os, tc.osOpts)
++			cfg, err := limayaml.Load(t.Context(), []byte(y), filepath.Join(instDir, filenames.LimaYAML))
++			assert.NilError(t, err)
++			// noCloudInit writes the files to a directory instead of an ISO.
++			_, err = GenerateISO9660(t.Context(), noBootScriptsDriver{}, instDir, "test", cfg, 0, 0, "", "", 0, "", true, false, false)
++			assert.NilError(t, err)
++			_, err = os.Stat(filepath.Join(instDir, filenames.CIDataISODir, "auto-login"))
++			if tc.want {
++				assert.NilError(t, err)
++			} else {
++				assert.Assert(t, errors.Is(err, fs.ErrNotExist), "%v", err)
++			}
++		})
++	}
++}
 diff --git pkg/cidata/template.go pkg/cidata/template.go
 index 3efd6d03..623d2acc 100644
 --- pkg/cidata/template.go
@@ -38,10 +113,10 @@ index 3efd6d03..623d2acc 100644
  	GuestOSBuildVersion             string // macOS guests only: restore-image build, e.g. "26A428"; empty otherwise
  }
 diff --git pkg/guestagent/fakecloudinit/fakecloudinit_darwin.go pkg/guestagent/fakecloudinit/fakecloudinit_darwin.go
-index 5a0dd403..b2cfcc25 100644
+index 5a0dd403..b5c64543 100644
 --- pkg/guestagent/fakecloudinit/fakecloudinit_darwin.go
 +++ pkg/guestagent/fakecloudinit/fakecloudinit_darwin.go
-@@ -436,6 +436,53 @@ func createUser(ctx context.Context, u *cloudinittypes.User, mnt string) error {
+@@ -436,6 +436,54 @@ func createUser(ctx context.Context, u *cloudinittypes.User, mnt string) error {
  			return fmt.Errorf("failed to write sudoers file for user %#q: %w", u.Name, err)
  		}
  	}
@@ -63,8 +138,7 @@ index 5a0dd403..b2cfcc25 100644
 +}
 +
 +// kcpasswordKey is the fixed key that loginwindow uses to obfuscate the automatic
-+// login password in /etc/kcpassword. The format is not documented by Apple; it has
-+// been unchanged since at least OS X 10.7.
++// login password in /etc/kcpassword. Apple does not document the format.
 +var kcpasswordKey = []byte{0x7D, 0x89, 0x52, 0x23, 0xD2, 0xBC, 0xDD, 0xEA, 0xA3, 0xB9, 0x1F}
 +
 +// encodeKCPassword returns pw in /etc/kcpassword format: XORed with kcpasswordKey
@@ -79,10 +153,12 @@ index 5a0dd403..b2cfcc25 100644
 +	return b
 +}
 +
-+// enableAutoLogin turns on automatic login for the user. `sysadminctl -autologin set`
-+// cannot be used here: it needs the Security Agent, which a LaunchDaemon at boot does
-+// not have, and then fails without an error. loginwindow reads the setting when it
++// enableAutoLogin turns on automatic login for the user: it writes /etc/kcpassword and
++// the loginwindow autoLoginUser preference. loginwindow reads the setting when it
 +// starts, so it takes effect from the next boot.
++//
++// "sysadminctl -autologin set" is not used because it needs a login session: without
++// one it fails and reports no error.
 +func enableAutoLogin(ctx context.Context, name, pw string) error {
 +	if err := os.WriteFile("/etc/kcpassword", encodeKCPassword(pw), 0o600); err != nil {
 +		return err
@@ -97,10 +173,10 @@ index 5a0dd403..b2cfcc25 100644
  
 diff --git pkg/guestagent/fakecloudinit/fakecloudinit_darwin_test.go pkg/guestagent/fakecloudinit/fakecloudinit_darwin_test.go
 new file mode 100644
-index 00000000..d59bd418
+index 00000000..a94b76b1
 --- /dev/null
 +++ pkg/guestagent/fakecloudinit/fakecloudinit_darwin_test.go
-@@ -0,0 +1,28 @@
+@@ -0,0 +1,30 @@
 +// SPDX-FileCopyrightText: Copyright The Lima Authors
 +// SPDX-License-Identifier: Apache-2.0
 +
@@ -122,6 +198,8 @@ index 00000000..d59bd418
 +		{"password", "0de82150a5d3af8ea3b91f7d"},
 +		// Exactly 12 bytes: a full block of padding is added for the terminator.
 +		{"abcdefghijkl", "1ceb3147b7daba82cad37411895223d2bcddeaa3b91f7d89"},
++		// 16 bytes, the length that generatePassword returns.
++		{"0123456789abcdef", "4db86010e689ebdd9b807e1fea3646b4bcddeaa3b91f7d89"},
 +	}
 +	for _, tc := range cases {
 +		t.Run(tc.pw, func(t *testing.T) {
@@ -130,26 +208,39 @@ index 00000000..d59bd418
 +	}
 +}
 diff --git pkg/limatype/lima_yaml.go pkg/limatype/lima_yaml.go
-index 1963a6d7..035df9a3 100644
+index 1963a6d7..3dec11da 100644
 --- pkg/limatype/lima_yaml.go
 +++ pkg/limatype/lima_yaml.go
-@@ -374,6 +374,9 @@ type DarwinOpts struct {
+@@ -374,6 +374,10 @@ type DarwinOpts struct {
  	// TCCPermissions adds entries to the guest's system TCC database while the disk is
  	// patched, before the first boot. Applied once, when the disk is created.
  	TCCPermissions []TCCPermission `yaml:"tccPermissions,omitempty" json:"tccPermissions,omitempty" jsonschema:"nullable"`
 +	// AutoLogin logs the Lima user in automatically when the guest boots (Darwin guests only).
-+	// It is turned on when the user is created, so it takes effect from the second boot.
++	// It is turned on when the user is created, so it takes effect from the second boot, and
++	// changing it on an existing instance has no effect.
 +	AutoLogin *bool `yaml:"autoLogin,omitempty" json:"autoLogin,omitempty" jsonschema:"nullable"`
  }
  
  // TCCPermission names a built-in set of entries for the guest's system TCC database,
+diff --git website/content/en/docs/dev/internals.md website/content/en/docs/dev/internals.md
+index b2808c7b..a2d130ad 100644
+--- website/content/en/docs/dev/internals.md
++++ website/content/en/docs/dev/internals.md
+@@ -193,6 +193,7 @@ See [Building Ansible inventories](https://docs.ansible.com/ansible/latest/inven
+ - `provision.system/*`: Custom provision scripts (system)
+ - `provision.user/*`: Custom provision scripts (user)
+ - `provision.yq/*`: Custom provision scripts (yq)
++- `auto-login`: Empty file, present when `osOpts.Darwin.autoLogin` is `true` (macOS guests only)
+ - `etc_environment`: Environment variables to be added to `/etc/environment` (also loaded during `boot.sh`)
+ 
+ Max file name length = 30
 diff --git website/content/en/docs/usage/guests/macos.md website/content/en/docs/usage/guests/macos.md
-index 99e7fd5e..c3f4702e 100644
+index 6fab2233..85a8a432 100644
 --- website/content/en/docs/usage/guests/macos.md
 +++ website/content/en/docs/usage/guests/macos.md
-@@ -165,6 +165,29 @@ but doesn't honor all of them (for example, an Accessibility entry for
+@@ -175,6 +175,39 @@ but doesn't honor all of them (for example, an Accessibility entry for
  Terminal has no effect on macOS 26 and 27 guests), so Lima only offers
- entries that are known to work.
+ entries that work on macOS 26 and 27 guests.
  
 +### Automatic login
 +| ⚡ Requirement | Lima >= 2.4, macOS >= 13.0 |
@@ -167,10 +258,20 @@ index 99e7fd5e..c3f4702e 100644
 +```
 +
 +macOS reads the setting when the login window starts, so automatic login takes
-+effect from the second boot of a new instance. It stores a copy of the password
-+Lima generated (`~/password`), so changing the account password breaks automatic
-+login; turn it on again in System Settings > Users & Groups afterwards. Automatic
-+login is not available while FileVault is on.
++effect from the second boot of a new instance. Run `limactl restart macos` once
++after creating it.
++
++The option only applies when the instance is created; to change it later, use
++System Settings > Users & Groups in the guest.
++
++The first automatic login is also the first GUI login, so macOS may show its setup
++screens there. See [Suppressing first-login setup screens](#suppressing-first-login-setup-screens).
++
++macOS keeps a copy of the password Lima generated in `/etc/kcpassword`, which root
++in the guest can decode, and anyone who can open the VM's display gets a logged-in
++admin session. Changing the account password breaks automatic login; turn it on
++again in System Settings > Users & Groups afterwards. Automatic login is not
++available while FileVault is on.
 +
 +**Default:** `false`
 +
