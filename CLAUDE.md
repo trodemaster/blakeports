@@ -110,8 +110,8 @@ upstream without the user's review.
 - [ ] 2.3.2-dev.20261224 with the reviewed patches (B2 r23, A1 r5, U1 r1, P1 r20) is
   on main since 2026-12-27, CI green on 15, 26 and 27 (run 52230916379), installed on
   far-star; new macOS 15, 26 and 27 guests pass.
-  Left: the user's manual test, and umac (its lima_mac needs the `sshFullDiskAccess` yamls,
-  not committed yet, together with this lima-devl).
+  Left: the user's manual test, and umac (update lima-devl and pull lima_mac together:
+  the yamls now use `sshFullDiskAccess`).
 - [ ] PRs: A1, users-before-mounts (U1), B2 and P1 each have a local branch, a fresh-session
   review and a PR text in the orac vault (`Computer/blakeports/open/lima *.md`). Left: the
   user reads each diff and text and signs off. Order: A1 and U1, then B2, then P1; A1 before
