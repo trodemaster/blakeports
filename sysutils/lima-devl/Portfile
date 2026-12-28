@@ -13,10 +13,10 @@ homepage            https://lima-vm.io
 
 # Patch revisions — increment when a patch is regenerated against new upstream
 set w1_rev  8
-set b2_rev  22
+set b2_rev  23
 set a1_rev  5
 set u1_rev  1
-set p1_rev  19
+set p1_rev  20
 
 description         Lima ${version} | W1:r${w1_rev} B2:r${b2_rev} A1:r${a1_rev} U1:r${u1_rev} P1:r${p1_rev} | off: B4, M1 (G1, G3, G4, B1, V1, I1, Z1 upstream)
 

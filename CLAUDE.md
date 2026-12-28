@@ -107,14 +107,13 @@ real update, not a copy):
 [sysutils/lima-devl/TODO.md](sysutils/lima-devl/TODO.md). Nothing goes
 upstream without the user's review.
 
-- [ ] 2.3.2-dev.20261224 with the reviewed patches (B2 r22, A1 r5, U1 r1, P1 r19) is
+- [ ] 2.3.2-dev.20261224 with the reviewed patches (B2 r23, A1 r5, U1 r1, P1 r20) is
   committed locally, not pushed. Installed on far-star 2026-12-27 from the local tree.
   Left: the user's manual test, then push, CI on 15/26/27, and umac.
 - [ ] PRs: A1, users-before-mounts (U1), B2 and P1 each have a local branch, a fresh-session
   review and a PR text in the orac vault (`Computer/blakeports/open/lima *.md`). Left: the
   user reads each diff and text and signs off. Order: A1 and U1, then B2, then P1; A1 before
   any macOS 27 setup screen fix.
-- [ ] B2 option shape: one boolean or the preset list. Decide before a PR.
 - [ ] Upstream, waiting for replies (none by 2026-12-26): issue
   [#5953](https://github.com/lima-vm/lima/issues/5953)
   (`suppressFirstLoginSetup` broken on 27) and the password reply on

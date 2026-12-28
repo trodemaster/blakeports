@@ -140,7 +140,7 @@ index 00000000..9e62875b
 +	assert.Equal(t, len(opts), want)
 +}
 diff --git pkg/driver/vz/vz_driver_darwin.go pkg/driver/vz/vz_driver_darwin.go
-index dfbd01a4..a21a478b 100644
+index 956a74fd..1544e3b6 100644
 --- pkg/driver/vz/vz_driver_darwin.go
 +++ pkg/driver/vz/vz_driver_darwin.go
 @@ -15,6 +15,8 @@ import (
@@ -168,21 +168,21 @@ index dfbd01a4..a21a478b 100644
  )
  
  var knownYamlProperties = []string{
-@@ -442,7 +446,12 @@ func (l *LimaVzDriver) CreateDisk(ctx context.Context) error {
- 			if err != nil {
+@@ -418,7 +422,12 @@ func (l *LimaVzDriver) CreateDisk(ctx context.Context) error {
  				return err
  			}
--			if err := macos.Patch(ctx, disk, tccPerms); err != nil {
+ 			sshFullDiskAccess := darwinOpts.SSHFullDiskAccess != nil && *darwinOpts.SSHFullDiskAccess
+-			if err := macos.Patch(ctx, disk, sshFullDiskAccess); err != nil {
 +			// Empty unless prepareGuestProvisioning chose guest provisioning.
 +			guestPassword, err := os.ReadFile(filepath.Join(l.Instance.Dir, filenames.VzGuestPassword))
 +			if err != nil && !errors.Is(err, os.ErrNotExist) {
 +				return err
 +			}
-+			if err := macos.Patch(ctx, disk, tccPerms, string(guestPassword)); err != nil {
++			if err := macos.Patch(ctx, disk, sshFullDiskAccess, string(guestPassword)); err != nil {
  				return err
  			}
  			if err := os.WriteFile(patchedMarker, []byte{}, 0o644); err != nil {
-@@ -459,6 +468,7 @@ func (l *LimaVzDriver) CreateDisk(ctx context.Context) error {
+@@ -435,6 +444,7 @@ func (l *LimaVzDriver) CreateDisk(ctx context.Context) error {
  // The function creates the following files:
  // - `image.ipsw`: hardlink to `image` (".ipsw" suffix is required by VZMacOSInstaller)
  // - `disk`: raw or ASIF disk (ASIF requires macOS 26+)
@@ -190,7 +190,7 @@ index dfbd01a4..a21a478b 100644
  //
  // After successful installation, `image.ipsw` and `image` are removed.
  func (l *LimaVzDriver) createDiskMacOSGuest(ctx context.Context) error {
-@@ -511,6 +521,62 @@ func (l *LimaVzDriver) createDiskMacOSGuest(ctx context.Context) error {
+@@ -487,6 +497,62 @@ func (l *LimaVzDriver) createDiskMacOSGuest(ctx context.Context) error {
  		}
  	}
  
@@ -254,12 +254,12 @@ index dfbd01a4..a21a478b 100644
  }
  
 diff --git pkg/driver/vz/vz_driver_darwin_test.go pkg/driver/vz/vz_driver_darwin_test.go
-index a353a444..eed83426 100644
+index 9003bc01..5fb59ce6 100644
 --- pkg/driver/vz/vz_driver_darwin_test.go
 +++ pkg/driver/vz/vz_driver_darwin_test.go
-@@ -175,3 +175,31 @@ osOpts:
- 		assert.ErrorContains(t, drv.Validate(t.Context()), "osOpts.Darwin")
- 	})
+@@ -129,3 +129,31 @@ func TestMacOSInstallError(t *testing.T) {
+ 		assert.Equal(t, strings.Contains(err.Error(), "hint:"), tc.wantHint, "%v, %s", tc.err, tc.display)
+ 	}
  }
 +
 +func TestGuestProvisioningSkipReason(t *testing.T) {
@@ -847,7 +847,7 @@ index a94b76b1..d4a90960 100644
 +	})
 +}
 diff --git pkg/guestpatch/macos/macos_darwin.go pkg/guestpatch/macos/macos_darwin.go
-index 9ff6e6a5..51d3d910 100644
+index c3ee9b2c..10d75b98 100644
 --- pkg/guestpatch/macos/macos_darwin.go
 +++ pkg/guestpatch/macos/macos_darwin.go
 @@ -9,6 +9,8 @@ import (
@@ -859,7 +859,7 @@ index 9ff6e6a5..51d3d910 100644
  	"time"
  
  	"github.com/sirupsen/logrus"
-@@ -37,23 +39,42 @@ func attachImageWithRetry(ctx context.Context, disk string, retry int) (*asifuti
+@@ -36,6 +38,13 @@ func attachImageWithRetry(ctx context.Context, disk string, retry int) (*asifuti
  	return attached, err
  }
  
@@ -872,11 +872,12 @@ index 9ff6e6a5..51d3d910 100644
 +
  // Patch prepares a macOS guest disk for first boot. It writes the
  // LaunchDaemon plist, init script, setup markers, and optional TCC
- // permission entries via a noowners mount, then fixes file ownership
- // by patching APFS inode records directly on the raw disk image.
+ // entries via a noowners mount, then fixes file ownership
+@@ -43,22 +52,34 @@ func attachImageWithRetry(ctx context.Context, disk string, retry int) (*asifuti
  // No sudo required.
--func Patch(ctx context.Context, disk string, tccPerms []limatype.TCCPermission) error {
--	tccPaths, err := patchWriteGuestFiles(ctx, disk, tccPerms)
+ //
+ // sshFullDiskAccess gives SSH sessions in the guest Full Disk Access.
+-func Patch(ctx context.Context, disk string, sshFullDiskAccess bool) error {
 +//
 +// A non-empty guestPassword means that Setup Assistant creates the user on the
 +// first boot (macOS 27 or later), from the VZMacGuestProvisioningOptions passed at
@@ -884,13 +885,18 @@ index 9ff6e6a5..51d3d910 100644
 +// password to filenames.GuestProvisioningPasswordPath for the guest agent, and gives
 +// the agent Full Disk Access: without it, macOS refuses to move the home directory
 +// that Setup Assistant creates.
-+func Patch(ctx context.Context, disk string, tccPerms []limatype.TCCPermission, guestPassword string) error {
++func Patch(ctx context.Context, disk string, sshFullDiskAccess bool, guestPassword string) error {
+ 	var tccEntries []tccEntry
+ 	if sshFullDiskAccess {
+ 		tccEntries = append(tccEntries, sshdTCCEntry)
+ 	}
+-	tccPaths, err := patchWriteGuestFiles(ctx, disk, tccEntries)
 +	markers := setupAssistantMarkers
 +	if guestPassword != "" {
 +		markers = nil
-+		tccPerms = append(slices.Clone(tccPerms), limatype.TCCPermission{Preset: "lima-guestagent-full-disk-access"})
++		tccEntries = append(tccEntries, guestAgentTCCEntry)
 +	}
-+	paths, err := patchWriteGuestFiles(ctx, disk, markers, tccPerms, guestPassword)
++	paths, err := patchWriteGuestFiles(ctx, disk, markers, tccEntries, guestPassword)
  	if err != nil {
  		return err
  	}
@@ -901,22 +907,22 @@ index 9ff6e6a5..51d3d910 100644
  // patchWriteGuestFiles attaches the disk image, mounts the Data
  // volume with noowners, writes guest files, then detaches.
 -// Returns the relative paths of the TCC files, which need their ownership fixed.
--func patchWriteGuestFiles(ctx context.Context, disk string, tccPerms []limatype.TCCPermission) ([]string, error) {
+-func patchWriteGuestFiles(ctx context.Context, disk string, tccEntries []tccEntry) ([]string, error) {
 +// Returns the relative paths of the TCC and password files, which need their ownership fixed.
-+func patchWriteGuestFiles(ctx context.Context, disk string, markers []string, tccPerms []limatype.TCCPermission, guestPassword string) ([]string, error) {
++func patchWriteGuestFiles(ctx context.Context, disk string, markers []string, tccEntries []tccEntry, guestPassword string) ([]string, error) {
  	attached, err := attachImageWithRetry(ctx, disk, 3)
  	if err != nil {
  		return nil, fmt.Errorf("failed to attach disk: %w", err)
-@@ -79,7 +100,7 @@ func patchWriteGuestFiles(ctx context.Context, disk string, tccPerms []limatype.
+@@ -84,7 +105,7 @@ func patchWriteGuestFiles(ctx context.Context, disk string, tccEntries []tccEntr
  			logrus.WithError(err).Warnf("failed to remove mount point %#q", mnt)
  		}
  	}()
--	return writeGuestFiles(ctx, dataDevPath, mnt, tccPerms)
-+	return writeGuestFiles(ctx, dataDevPath, mnt, markers, tccPerms, guestPassword)
+-	return writeGuestFiles(ctx, dataDevPath, mnt, tccEntries)
++	return writeGuestFiles(ctx, dataDevPath, mnt, markers, tccEntries, guestPassword)
  }
  
  // patchFixOwnership attaches the disk image and patches APFS inode
-@@ -111,8 +132,6 @@ func patchFixOwnership(ctx context.Context, disk string, extraPaths []string) er
+@@ -116,8 +137,6 @@ func patchFixOwnership(ctx context.Context, disk string, extraPaths []string) er
  	// to load them, so we patch them to UID 0 / GID 0 directly.
  	containerDev := "/dev/r" + attached.Container
  	paths := []string{
@@ -925,20 +931,20 @@ index 9ff6e6a5..51d3d910 100644
  		"usr/local/sbin",
  		"usr/local/sbin/lima-macos-init.sh",
  		"Library/LaunchDaemons/io.lima-vm.lima-macos-init.plist",
-@@ -126,9 +145,9 @@ func patchFixOwnership(ctx context.Context, disk string, extraPaths []string) er
+@@ -131,9 +150,9 @@ func patchFixOwnership(ctx context.Context, disk string, extraPaths []string) er
  }
  
  // writeGuestFiles mounts the data volume with noowners and writes the
 -// LaunchDaemon plist, init script, setup markers, and optional TCC entries.
 -// Returns the relative paths of the TCC files.
--func writeGuestFiles(ctx context.Context, dataSliceDevice, mnt string, tccPerms []limatype.TCCPermission) ([]string, error) {
+-func writeGuestFiles(ctx context.Context, dataSliceDevice, mnt string, tccEntries []tccEntry) ([]string, error) {
 +// LaunchDaemon plist, init script, the given setup markers, and optional TCC entries.
 +// Returns the relative paths of the TCC and password files.
-+func writeGuestFiles(ctx context.Context, dataSliceDevice, mnt string, markers []string, tccPerms []limatype.TCCPermission, guestPassword string) ([]string, error) {
++func writeGuestFiles(ctx context.Context, dataSliceDevice, mnt string, markers []string, tccEntries []tccEntry, guestPassword string) ([]string, error) {
  	// Mount with "noowners" so non-root users can write to the volume.
  	if err := osutil.Mount(ctx, "apfs", dataSliceDevice, mnt, []string{"noowners"}); err != nil {
  		return nil, err
-@@ -139,11 +158,8 @@ func writeGuestFiles(ctx context.Context, dataSliceDevice, mnt string, tccPerms
+@@ -144,11 +163,8 @@ func writeGuestFiles(ctx context.Context, dataSliceDevice, mnt string, tccEntrie
  		}
  	}()
  
@@ -952,12 +958,12 @@ index 9ff6e6a5..51d3d910 100644
  		if err := osutil.Touch(file); err != nil {
  			return nil, fmt.Errorf("failed to touch %#q: %w", file, err)
  		}
-@@ -195,9 +211,32 @@ exec /Volumes/cidata/lima-guestagent fake-cloud-init
+@@ -200,9 +216,32 @@ exec /Volumes/cidata/lima-guestagent fake-cloud-init
  		return nil, err
  	}
  
--	tccPaths, err := patchTCC(ctx, mnt, tccPerms)
-+	paths, err := patchTCC(ctx, mnt, tccPerms)
+-	tccPaths, err := patchTCC(ctx, mnt, tccEntries)
++	paths, err := patchTCC(ctx, mnt, tccEntries)
  	if err != nil {
  		return nil, fmt.Errorf("failed to patch TCC database: %w", err)
  	}
@@ -1025,6 +1031,79 @@ index 00000000..13bf3038
 +		assert.Equal(t, fi.Mode(), os.FileMode(0o600))
 +	}
 +}
+diff --git pkg/guestpatch/macos/tcc_darwin.go pkg/guestpatch/macos/tcc_darwin.go
+index 6fb20ffb..2a2f32ad 100644
+--- pkg/guestpatch/macos/tcc_darwin.go
++++ pkg/guestpatch/macos/tcc_darwin.go
+@@ -20,7 +20,7 @@ import (
+ type tccEntry struct {
+ 	service string
+ 	client  string
+-	csreq   []byte
++	csreq   []byte // nil = no csreq
+ }
+ 
+ // csreqSSHDKeygen is a compiled code requirement, generated with:
+@@ -50,6 +50,16 @@ var sshdTCCEntry = tccEntry{
+ 	csreq:   csreqSSHDKeygen,
+ }
+ 
++// guestAgentTCCEntry gives Full Disk Access to the guest agent, and to the processes it
++// starts, such as the provisioning scripts.
++// There is no csreq because the binary is ad-hoc signed and changes with every
++// build, so the entry trusts whatever is at this path. macOS 27 adds the cdhash of
++// the agent it first sees there.
++var guestAgentTCCEntry = tccEntry{
++	service: "kTCCServiceSystemPolicyAllFiles",
++	client:  "/Volumes/cidata/lima-guestagent",
++}
++
+ // tccDir is the directory of the system TCC database, relative to the Data volume root.
+ const tccDir = "Library/Application Support/com.apple.TCC"
+ 
+@@ -147,11 +157,15 @@ CREATE TABLE IF NOT EXISTS expired (
+ // insertTCCEntrySQL returns the statement that inserts or replaces one row in the
+ // TCC access table.
+ func insertTCCEntrySQL(e tccEntry) string {
++	csreqLit := "NULL"
++	if len(e.csreq) > 0 {
++		csreqLit = "X'" + hex.EncodeToString(e.csreq) + "'"
++	}
+ 	return fmt.Sprintf(`
+ INSERT OR REPLACE INTO access
+     (service, client, client_type, auth_value, auth_reason, auth_version, csreq)
+-    VALUES (%s, %s, 1, 2, 4, 1, X'%x');
+-`, sqlQuote(e.service), sqlQuote(e.client), e.csreq)
++    VALUES (%s, %s, 1, 2, 4, 1, %s);
++`, sqlQuote(e.service), sqlQuote(e.client), csreqLit)
+ }
+ 
+ // runSQLite executes sql against dbPath. It uses the sqlite3 that comes with macOS,
+diff --git pkg/guestpatch/macos/tcc_darwin_test.go pkg/guestpatch/macos/tcc_darwin_test.go
+index 57b48377..7e64a599 100644
+--- pkg/guestpatch/macos/tcc_darwin_test.go
++++ pkg/guestpatch/macos/tcc_darwin_test.go
+@@ -51,8 +51,9 @@ func TestCSReqSSHDKeygen(t *testing.T) {
+ }
+ 
+ func TestPatchTCC(t *testing.T) {
+-	entries := []tccEntry{sshdTCCEntry}
+-	const wantRows = `kTCCServiceSystemPolicyAllFiles|/usr/libexec/sshd-keygen-wrapper|1|2|4|1|X'fade0c000000003c0000000100000006000000020000001d636f6d2e6170706c652e737368642d6b657967656e2d7772617070657200000000000003'|UNUSED`
++	entries := []tccEntry{sshdTCCEntry, guestAgentTCCEntry}
++	const wantRows = `kTCCServiceSystemPolicyAllFiles|/Volumes/cidata/lima-guestagent|1|2|4|1|NULL|UNUSED
++kTCCServiceSystemPolicyAllFiles|/usr/libexec/sshd-keygen-wrapper|1|2|4|1|X'fade0c000000003c0000000100000006000000020000001d636f6d2e6170706c652e737368642d6b657967656e2d7772617070657200000000000003'|UNUSED`
+ 	const selectRows = `SELECT service, client, client_type, auth_value, auth_reason, auth_version,
+ 		quote(csreq), indirect_object_identifier FROM access ORDER BY client`
+ 
+@@ -100,7 +101,7 @@ func TestPatchTCC(t *testing.T) {
+ 		_, err := patchTCC(t.Context(), mnt, entries)
+ 		assert.NilError(t, err)
+ 		assert.Equal(t, query(t, db, "SELECT value FROM admin WHERE key = 'version'"), "37")
+-		assert.Equal(t, query(t, db, "SELECT count(*) FROM access"), "2")
++		assert.Equal(t, query(t, db, "SELECT count(*) FROM access"), "3")
+ 	})
+ 	t.Run("failed insert changes nothing", func(t *testing.T) {
+ 		mnt, db := newVolume(t)
 diff --git pkg/limatype/filenames/filenames.go pkg/limatype/filenames/filenames.go
 index 30cc1f4b..04e5e6a1 100644
 --- pkg/limatype/filenames/filenames.go
@@ -1060,20 +1139,10 @@ index a2d130ad..d31d1c97 100644
  
  HCS:
 diff --git website/content/en/docs/usage/guests/macos.md website/content/en/docs/usage/guests/macos.md
-index 85a8a432..f8c6c76c 100644
+index 2837efab..492a473d 100644
 --- website/content/en/docs/usage/guests/macos.md
 +++ website/content/en/docs/usage/guests/macos.md
-@@ -160,7 +160,8 @@ osOpts:
-       - preset: sshd-full-disk-access
- ```
- 
--No preset is applied by default.
-+No preset is applied by default, except that Lima gives the guest agent Full Disk
-+Access in guests that use [guest provisioning](#guest-provisioning).
- 
- Full Disk Access lets a process read data that macOS otherwise protects, such as
- Mail, Messages and Safari data, within the normal file permissions.
-@@ -208,6 +209,35 @@ available while FileVault is on.
+@@ -191,6 +191,34 @@ available while FileVault is on.
  
  **Default:** `false`
  
@@ -1096,11 +1165,10 @@ index 85a8a432..f8c6c76c 100644
 +after the move. Setup Assistant also chooses the UID, so `user.uid` has no effect.
 +
 +macOS only lets a process with Full Disk Access move a home directory, so Lima gives
-+the guest agent this permission in these guests, as with
-+[`lima-guestagent-full-disk-access`](#pre-populating-tcc-permissions). It also
-+covers the provisioning scripts that the agent starts, and stays after the move. To
-+remove it, open System Settings in the guest and go to Privacy & Security > Full
-+Disk Access.
++the guest agent this permission in these guests. It also covers the provisioning
++scripts that the agent starts, and stays after the move. macOS ties it to the agent it
++first sees, so it may stop working after a Lima upgrade changes the agent. To remove
++it, open System Settings in the guest and go to Privacy & Security > Full Disk Access.
 +
 +If the first boot is interrupted, the next one finishes the setup. Existing instances
 +are not affected. The initial password is also kept on the host, in the

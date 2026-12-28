@@ -208,20 +208,20 @@ index 00000000..a94b76b1
 +	}
 +}
 diff --git pkg/limatype/lima_yaml.go pkg/limatype/lima_yaml.go
-index 1963a6d7..3dec11da 100644
+index c75c92a6..ddbf0d00 100644
 --- pkg/limatype/lima_yaml.go
 +++ pkg/limatype/lima_yaml.go
-@@ -374,6 +374,10 @@ type DarwinOpts struct {
- 	// TCCPermissions adds entries to the guest's system TCC database while the disk is
- 	// patched, before the first boot. Applied once, when the disk is created.
- 	TCCPermissions []TCCPermission `yaml:"tccPermissions,omitempty" json:"tccPermissions,omitempty" jsonschema:"nullable"`
+@@ -375,6 +375,10 @@ type DarwinOpts struct {
+ 	// access for remote users" in System Settings (Darwin guests only). It is written when the
+ 	// disk is created, so changing it on an existing instance has no effect.
+ 	SSHFullDiskAccess *bool `yaml:"sshFullDiskAccess,omitempty" json:"sshFullDiskAccess,omitempty" jsonschema:"nullable"`
 +	// AutoLogin logs the Lima user in automatically when the guest boots (Darwin guests only).
 +	// It is turned on when the user is created, so it takes effect from the second boot, and
 +	// changing it on an existing instance has no effect.
 +	AutoLogin *bool `yaml:"autoLogin,omitempty" json:"autoLogin,omitempty" jsonschema:"nullable"`
  }
  
- // TCCPermission names a built-in set of entries for the guest's system TCC database,
+ func NewOS(osname string) OS {
 diff --git website/content/en/docs/dev/internals.md website/content/en/docs/dev/internals.md
 index b2808c7b..a2d130ad 100644
 --- website/content/en/docs/dev/internals.md
@@ -235,12 +235,12 @@ index b2808c7b..a2d130ad 100644
  
  Max file name length = 30
 diff --git website/content/en/docs/usage/guests/macos.md website/content/en/docs/usage/guests/macos.md
-index 6fab2233..85a8a432 100644
+index 454d847c..2837efab 100644
 --- website/content/en/docs/usage/guests/macos.md
 +++ website/content/en/docs/usage/guests/macos.md
-@@ -175,6 +175,39 @@ but doesn't honor all of them (for example, an Accessibility entry for
- Terminal has no effect on macOS 26 and 27 guests), so Lima only offers
- entries that work on macOS 26 and 27 guests.
+@@ -158,6 +158,39 @@ Settings in the guest and go to Privacy & Security > Full Disk Access.
+ 
+ **Default:** `false`
  
 +### Automatic login
 +| ⚡ Requirement | Lima >= 2.4, macOS >= 13.0 |

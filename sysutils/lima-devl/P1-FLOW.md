@@ -24,6 +24,8 @@ interrupted boots.** The rest describes r16; the reasons for moving the home sti
 - No mounts are set up and no boot scripts run until the user is ready, because a script could
   create `user.home` first. If something else is at `user.home` anyway, the home stays at
   `/Users/<user>` with a warning, so SSH still works.
+- r20: the guest agent's Full Disk Access entry is internal (`guestAgentTCCEntry`); B2's presets
+  are gone.
 - An empty `vz-guest-password` counts as no guest provisioning. A host older than 27 starts
   the guest without the options, with a warning.
 - `user.shell` is applied; a missing parent of `user.home` is created; the wait for Setup
