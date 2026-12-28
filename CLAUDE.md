@@ -114,12 +114,13 @@ upstream without the user's review.
   and Z1 dropped) is on main (2026-12-27): builds on 15, 26 and 27, and the
   macos-27 and macos-26 runner VMs were rebuilt with it and pass the guest
   checks. Left: a macOS 15 guest (umac), if wanted.
-- [ ] Rebase the `upstream-pr/*` branches (A1, B2, P1, users-before-mounts)
-  onto current lima master before any PR; A1 conflicts in the docs only.
+- [ ] Rebase the `upstream-pr/*` branches (B2, P1, users-before-mounts) onto
+  current lima master before any PR. A1 is done (`02378a11`, not pushed).
 - [ ] Auto-login: AkihiroSuda agreed to the idea on issue
   [#5942](https://github.com/lima-vm/lima/issues/5942) (2026-12-04). The PR text
-  is drafted in the orac vault (`lima 5942 auto-login PR.md`) and waits for the
-  user's review.
+  is drafted in the orac vault (`lima 5942 auto-login PR.md`). Branch rebased
+  and tested alone on a macOS 27 guest (2026-12-27). Left: an AI review in a
+  fresh session, then the user's review and sign-off.
 - [ ] Upstream, waiting for replies (none by 2026-12-26): issue
   [#5953](https://github.com/lima-vm/lima/issues/5953)
   (`suppressFirstLoginSetup` broken on 27) and the password reply on
