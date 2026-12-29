@@ -7,7 +7,7 @@ PortSystem          1.0
 # prompt on every Mac. Bump version for any change to files/omlx-setup.in.
 # Notes: aqua/omlx-app/CLAUDE.md.
 name                omlx-setup
-version             1.0
+version             1.1
 revision            0
 
 categories          sysutils llm

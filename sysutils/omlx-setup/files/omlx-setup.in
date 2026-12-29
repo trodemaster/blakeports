@@ -217,10 +217,34 @@ def app_version() -> str | None:
         return None
 
 
-def pip(*args: str) -> None:
+def kernel_env() -> dict:
+    """Environment that makes oMLX's setup.py compile its native Metal kernels.
+
+    Without them oMLX still works, but slower, and loaded models submit GPU work on
+    separate command queues, which can hang the GPU (jundot/omlx #4224).
+    """
+    if run(["xcrun", "metal", "--version"], capture_output=True).returncode:
+        say(f"{WARN} no Metal compiler, so oMLX's native kernels are not built. Install Xcode "
+            "(and `xcodebuild -downloadComponent MetalToolchain`), then rerun `omlx-setup`.")
+        return {}
+    return {"OMLX_WITH_CUSTOM_KERNEL": "1"}
+
+
+def kernel_status() -> dict | None:
+    """oMLX's own report on its native kernels; None if the venv can't say (no GPU access)."""
+    r = run([str(VENV_PY), "-I", "-c",
+             "import json; from omlx.custom_kernels import native_kernel_status as s; "
+             "print(json.dumps(s()))"], capture_output=True, text=True)
+    try:
+        return json.loads(r.stdout.strip().splitlines()[-1])
+    except (IndexError, ValueError):
+        return None
+
+
+def pip(*args: str, env: dict | None = None) -> None:
     cmd = [str(VENV_PY), "-m", "pip", "--disable-pip-version-check", *args]
-    say("+ " + " ".join(cmd))
-    if run(cmd).returncode:
+    say("+ " + " ".join([*(f"{k}={v}" for k, v in (env or {}).items()), *cmd]))
+    if run(cmd, env={**os.environ, **(env or {})}).returncode:
         die("pip failed (see above)")
 
 
@@ -344,7 +368,7 @@ def cmd_install(a) -> int:
         with tempfile.TemporaryDirectory(prefix="omlx-setup-") as tmp:
             src = Path(tmp) / "omlx"
             shutil.copytree(SERVER_SRC, src, symlinks=True)
-            pip("install", "--upgrade", f"omlx[mcp] @ {src.as_uri()}")
+            pip("install", "--upgrade", f"omlx[mcp] @ {src.as_uri()}", env=kernel_env())
 
     info = venv_info() or {}
     want = [f"xgrammar=={info['xgrammar_pin']}" if info.get("xgrammar_pin") else None,
@@ -399,6 +423,15 @@ def cmd_check(_a=None) -> int:
         line(OK if xg_ok else FAIL,
              f"xgrammar {info.get('xgrammar')} / apache-tvm-ffi {info.get('tvm_ffi')} "
              f"(pinned {xp} / {tp})" + ("" if xg_ok else ": run `omlx-setup`"))
+
+    if info and info.get("omlx"):
+        ks = kernel_status()
+        if ks is None:
+            line(WARN, "could not check the native kernels (no GPU access in this session?)")
+        else:
+            bad = [k for k, v in ks.items() if not v.get("available")]
+            line(WARN if bad else OK, f"native kernels missing: {', '.join(bad)}: run `omlx-setup`"
+                 if bad else f"native kernels ({len(ks)})")
 
     kc = {a: keychain_has(a) for a in KEYCHAIN_ACCOUNTS.values()}
     if all(kc.values()):
