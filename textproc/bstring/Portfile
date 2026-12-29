@@ -27,7 +27,8 @@ checksums           rmd160  b3bd232e96ea5020321a655d1d2b97e8c70ed3b6 \
                     size    121988
 
 variant tests description {Build and run tests} {
-    depends_build-append    port:check
+    depends_build-append    path:bin/pkg-config:pkgconfig \
+                            port:check
     configure.args-append   -Denable-tests=true
     test.run                yes
 }
