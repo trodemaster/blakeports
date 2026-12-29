@@ -117,8 +117,8 @@ upstream without the user's review.
   `open vnc://blake@lima-macos-NN.local`, password `MACOS_PASSWORD` in `lima_mac/.envrc`
   (git-ignored, the same on far-star and umac). Dotfiles are never applied; `dotfiles.sh` in
   lima_mac does it by hand.
-- [ ] lima_mac: stop the runner service before a VM stop. After a plain `limactl stop` GitHub kept
-  the old session and a job sat queued for 11 minutes (2026-12-28).
+- Stop or restart a runner VM with `make stop-NN` / `restart-NN` in lima_mac, not a bare
+  `limactl stop`: that can leave the runner's session open on GitHub and jobs sit queued.
 - [ ] PRs: A1, users-before-mounts (U1), B2 and P1 each have a local branch, a fresh-session
   review and a PR text in the orac vault (`Computer/blakeports/open/lima *.md`). Left: the
   user reads each diff and text and signs off. Order: A1 and U1, then B2, then P1; A1 before
