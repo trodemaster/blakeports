@@ -112,9 +112,13 @@ upstream without the user's review.
   far-star and umac; new macOS 15, 26 and 27 guests pass on far-star, and umac's rebuilt
   macOS 15 (`macOS_15`, 2026-12-28) passes before and after a restart.
   Left: the user's manual test.
-- [ ] Headless VMs: `video.display: "headless"` (upstream, in the installed port) runs macOS
-  guests without a window. Not tried with our patches; the lima_mac yamls still say
-  `default`. Proposed: umac's 15 at a restart, then a full headless rebuild of 27.
+- The 15, 26 and 27 runner VMs run headless (`video.display: "headless"`) since 2026-12-28, all
+  rebuilt that way. To see a screen, use Screen Sharing from the VM's own host:
+  `open vnc://blake@lima-macos-NN.local`, password `MACOS_PASSWORD` in `lima_mac/.envrc`
+  (git-ignored, the same on far-star and umac). Dotfiles are never applied; `dotfiles.sh` in
+  lima_mac does it by hand.
+- [ ] lima_mac: stop the runner service before a VM stop. After a plain `limactl stop` GitHub kept
+  the old session and a job sat queued for 11 minutes (2026-12-28).
 - [ ] PRs: A1, users-before-mounts (U1), B2 and P1 each have a local branch, a fresh-session
   review and a PR text in the orac vault (`Computer/blakeports/open/lima *.md`). Left: the
   user reads each diff and text and signs off. Order: A1 and U1, then B2, then P1; A1 before
