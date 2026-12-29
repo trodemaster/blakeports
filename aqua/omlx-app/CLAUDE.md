@@ -50,6 +50,9 @@ omlx-app revision 2 the script lives in `sysutils/omlx-setup`:
   below `0.8.6.<time>` (fine), but **above the plain tag `0.8.6`**. After an rc pin, move to
   the next main commit (`0.8.6.<time>`), not to the `v0.8.6` tag, or that tag pin needs an
   `epoch` bump.
+- **Development versions** (`0.8.10.dev1.<time>`, first pinned 2026-12-29) sort below `0.8.10`
+  and `0.8.10.<time>`. pip and the app see `0.8.10.dev1+<time>`, because PEP 440 allows only a
+  `+local` part after `.devN`.
 - `revision` resets to 0 on every bump. Bump `revision` only for a port-side change
   (patch, script, Portfile logic) on the same pin, because other machines need it.
 - The same version string is the app's `CFBundleShortVersionString` (`MARKETING_VERSION`)
@@ -130,6 +133,10 @@ omlx-setup                          # as the user; repeat for each user who runs
   in the Mac's GUI session. `omlx-setup` works over ssh (it only checks the items exist), and
   `/health` needs no key. Reading the key through the GUI session (`sudo launchctl asuser`)
   was refused by Claude Code's permission check; don't use it unless Blake explicitly allows it.
+- **Native kernels.** Since omlx-setup 1.1 the install sets `OMLX_WITH_CUSTOM_KERNEL=1`, which
+  compiles oMLX's Metal kernels (needs Xcode's Metal compiler; without it, it warns and carries on).
+  Earlier versions never built them. The server then logs that running several models at once can
+  hang the GPU (jundot/omlx #4224). `omlx-setup check` reports whether they load.
 - `omlx-setup` restarts the app only if it was running (`--start` to start it anyway,
   `--no-restart` to skip). Restarting needs a GUI login session (`open`).
 - `omlx-setup check` exits 1 when something needs fixing; WARN lines are informational

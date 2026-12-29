@@ -5,8 +5,8 @@ PortGroup           github 1.0
 
 # Tracks jundot/omlx main. Move the pin with ./omlx-bump (see CLAUDE.md);
 # don't hand-edit github.setup, version or checksums.
-github.setup        jundot omlx 8afab1cf8927a5cfc965b9f1b5e5c0efc3bcbcb0
-version             0.8.6rc1.202612080900
+github.setup        jundot omlx c3cee66a5d9e267cac010d298372d1209747e8db
+version             0.8.10.dev1.202612291616
 github.tarball_from archive
 name                omlx-app
 revision            0
@@ -27,9 +27,9 @@ long_description    {*}${description}. Builds the native SwiftUI menu bar \
                     source. omlx-setup (a dependency) installs that server \
                     into a per-user Python virtual environment (see notes).
 
-checksums           rmd160  b3d244372cfc60de368effc13d7e8fa2967d2465 \
-                    sha256  ad28ea89ecbdff25674d2a5cc8604e0d5cf3361ea5d2c652503df3e6bdaab243 \
-                    size    61026683
+checksums           rmd160  b3e2eb88430f2bd9d1d08a10fe740f4aafd8a7da \
+                    sha256  43a6f75768e367e3b04dc7c367decdbcfeb71e360038d45ec91ae923a6796c72 \
+                    size    62042539
 
 if {${os.platform} ne "darwin" || ${os.major} < 24} {
     pre-fetch {
@@ -57,9 +57,11 @@ patchfiles          patch-macports-venv.diff \
 # server installed from this port apart from any other build.
 # PEP 440 allows nothing but .postN/.devN/+local after a pre-release, so pip
 # rejects 0.8.6rc1.202612080900; the server and app get 0.8.6rc1.post202612080900.
+# A .devN version takes only a +local part: 0.8.10.dev1+202612291616.
 # Plain versions (0.8.5.202612051141) are unchanged. ${version} stays as is
 # because MacPorts sorts it correctly (see CLAUDE.md, "Versioning").
 regsub {^(.*(?:a|b|rc)[0-9]+)\.([0-9]+)$} ${version} {\1.post\2} omlx_version
+regsub {^(.*\.dev[0-9]+)\.([0-9]+)$} ${omlx_version} {\1+\2} omlx_version
 
 post-patch {
     reinplace -E "s|^__version__ = \".*\"|__version__ = \"${omlx_version}\"|" \
