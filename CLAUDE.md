@@ -149,8 +149,7 @@ toolchain (`.github/actions/toolchain-report`, `scripts/getsysteminfo`), and
 - [ ] Port failures seen in the December toolchain runs (not toolchain related): netatalk_client
   `+fuse` on macOS_13 hangs Apple clang (CLT 14.3.1) in a meson fuse3 check
   (killed after 30 min; its root `port` held the registry lock and blocked
-  the runner); ekctl's `swift test` has 5 failures on 15/26/27; previous on
-  all legacy runners (SDL3 is known_fail); icu on 10.10 (clang-11-bootstrap
+  the runner); ekctl's `swift test` has 5 failures on 15/26/27; icu on 10.10 (clang-11-bootstrap
   "cannot create executables"); qemu-mac99-smp on 13 (its coexistence test
   expects stock qemu with the ppc target; the runner's qemu has none);
   qemu-cat7 on 12 and 13 (bench tests fail to

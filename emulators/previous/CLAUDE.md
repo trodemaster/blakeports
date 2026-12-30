@@ -1,22 +1,16 @@
 # previous
 
-Identical to upstream (2026-12-25).
+4.6 (r1901, released 2026-12-29) is in blakeports; MacPorts has 4.5.
 
-## At the next update
+## Open
 
-- [ ] Add `platforms           {darwin >= 20}` after `categories`, the same
-  minimum SDL3 has (macOS 11), so older systems stop at once instead of
-  building subversion and other dependencies first. Include it in the next
-  version update PR, not on its own (decided 2026-12-26). Tested 2026-12-26:
-  builds on 11, 26 and 27; 10.15 and 10.5 i386 refuse with "previous is known
-  to fail". With it, add a row to `PLATFORM_CUTOFFS.md` and drop the 10.5-10.15
-  inputs from `build-previous.yml`.
+- [ ] macports-ports PR for 4.6, with the `platforms {darwin >= 20}` cutoff
+  in the same change (SDL3 needs macOS 11).
 
 ## Known
 
-- Doesn't build on the legacy runners: SDL3 is `known_fail` there. On 10.6 it
-  stops earlier, at subversion 1.15.0 (`macos_keychain.c`: undeclared `kSecClass`
-  and others; seen 2026-12-25), and so do 10.5 i386 and ppc. On 10.7 it stops
-  at apr 1.7.6 (Trac [#73581](https://trac.macports.org/ticket/73581));
-  subversion has no ticket. See
-  `findings/broken-dependencies.md`.
+- The cutoff was tested on 4.5, 2026-12-26: builds on 11, 26 and 27; 10.15
+  and 10.5 i386 refuse with "previous is known to fail". `build-previous.yml`
+  offers only 11 and later.
+- Upstream releases by commit to trunk, not by tarball: the release is the
+  "Updating trunk to version X" commit.
