@@ -30,7 +30,6 @@ the port field) and by error text.
 | Broken port | Systems | Blocks | Failure | Proven on the current version? |
 |---|---|---|---|---|
 | libtpms 0.10.3 (ours) | 10.5 ppc | libtpms, swtpm | `tpm2/RunCommand.c:105`: "'noreturn' function does return", `-Werror` | Yes, 2026-12-26. Patching `-Werror` out of `configure.ac` builds on 10.5 ppc and 10.6 to 27 (branch `test/libtpms`); held for the next libtpms update |
-| brotli 1.2.1 | 10.5 i386 | swtpm; also curl, freetype, gnutls | `c/enc/matching_tag_mask.h:12`: `immintrin.h` not found, gcc-4.2 | Yes, 2026-12-26. Including `emmintrin.h` instead builds on 10.5 i386, 10.7, 15 and 27 (branch `test/brotli`); PR [#38028](https://github.com/macports/macports-ports/pull/38028) open. Not a gcc-4.2 blacklist: curl needs brotli, and that would take its build dependencies from 1 port to 55 |
 | subversion 1.15.0 | 10.5 ppc and i386, 10.6 | previous (its fetch) | `macos_keychain.c:467`: `errSecSuccess`, `kSecClass` and others undeclared | Yes, 2026-12-25. No ticket needed for us: previous will require macOS 11 from its next update |
 | libfido2 1.17.0 (ours) | 10.5 i386 | libfido2 | clang `-Werror` rejects `patch-hid_osx.diff` | Not reached now: libomp fails first |
 | libgcrypt | 10.5 i386 | netatalk | llvm-gcc-4.2 fails on `mceliece6688128f.c` | No: last seen with 1.12.3 (October), now 1.12.5. #73821 (thread-local storage, ppc) is a different failure |
