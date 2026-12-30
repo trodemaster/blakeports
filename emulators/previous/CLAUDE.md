@@ -4,8 +4,10 @@
 
 ## Open
 
-- [ ] macports-ports PR for 4.6, with the `platforms {darwin >= 20}` cutoff
-  in the same change (SDL3 needs macOS 11).
+- [ ] macports-ports PR [#38082](https://github.com/macports/macports-ports/pull/38082)
+  for 4.6, with the `platforms {darwin >= 20}` cutoff in the same change (SDL3
+  needs macOS 11). Opened 2026-12-29, waiting for review. 4.6 built and started
+  on 11, 12, 13, 14, 15, 26 and 27.
 
 ## Known
 
