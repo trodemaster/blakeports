@@ -20,7 +20,7 @@ port's own problems stay in that port's `CLAUDE.md`.
 | doxygen 1.18.0 | 10.6 | nrsc5 (through rtl-sdr) | link: `___cxa_thread_atexit` | [#74872](https://trac.macports.org/ticket/74872), ours, new |
 | apr 1.7.6 | 10.7 | previous (through subversion) | `apr_general.h:107`: `__has_builtin(__builtin_offsetof)` rejected by Xcode 4.6.3 clang | [#73581](https://trac.macports.org/ticket/73581), accepted ("Will fix"), filed for 1.7.5 |
 | SDL3 | 10.15 and older | previous | marked `known_fail` | [#72761](https://trac.macports.org/ticket/72761), assigned. Not a bug to chase: SDL3 needs macOS 11 |
-| icu 78.3 | 10.5 i386 | netatalk and others, only when icu is built from source | links libgcc's libstdc++ without depending on libgcc | [#74656](https://trac.macports.org/ticket/74656), ours, new. Hidden for now: icu installs from the cache |
+| icu 78.3 | 10.5 i386 | netatalk and others, only when icu is built from source | links libgcc's libstdc++ without depending on libgcc | [#74656](https://trac.macports.org/ticket/74656), ours, new. Hidden for now: icu installs from the cache and the `leopard` VM's `known-good` keeps libgcc. Without libgcc even the cached icu fails: rev-upgrade finds it broken and the rebuild stops on `'memory' file not found` (libcbor run 53050333303, 2026-12-31) |
 
 ## No Trac ticket
 

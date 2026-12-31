@@ -241,6 +241,22 @@ The 15 darkstar VMs are sized so all of them can build at once: 4 vCPUs
 failed, 2026-11-19). Each has one snapshot, `known-good`, on its base
 disk plus one delta.
 
+All 15 `known-good` snapshots were retaken on 2026-12-31: MacPorts 2.12.7, ports
+tree and ports updated, only curl and git (and what they need) installed, mirrors and
+the packages.jibb.tv cache configured, automatic update checks and Gatekeeper off,
+auto-login on, Screen Sharing usable. Checked by reverting each one and building
+libcbor. When retaking them:
+
+- **10.5 i386 must keep `libgcc`**: the cached icu needs it without declaring it
+  (Trac [#74656](https://trac.macports.org/ticket/74656)). Run MacPorts Cleanup there
+  with `keep_ports=libgcc`.
+- `Update MacPorts on Legacy VMs` covers 10.5 to 10.11 only.
+- ghrunnerd's `vm_snapshot` deletes the old `known-good` before it takes the new one.
+  Take a snapshot under another name with `vmrun` first, validate it, then
+  `vm_consolidate`.
+- On 10.15 and later, Screen Sharing turned on from the command line shows a black
+  screen. Turn it off and on in the guest's Sharing settings, through VMware's VNC.
+
 The darkstar VMs' plan and build log is
 `/media/blake/jonesfarm/actions-runners/os_x_runners.md` on darkstar; installer
 ISOs (oldest per version) are in far-star `/Volumes/zen/iso`.
