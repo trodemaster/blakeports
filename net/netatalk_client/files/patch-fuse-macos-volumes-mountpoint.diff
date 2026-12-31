@@ -1,6 +1,6 @@
 --- fuse/commands.c.orig
 +++ fuse/commands.c
-@@ -757,9 +757,23 @@ static int check_mountpoint(struct afpfsd_client *c, const char *mountpoint)
+@@ -765,9 +765,23 @@
      release_dead_mount(mountpoint);
  
      if (stat(mountpoint, &st) != 0) {

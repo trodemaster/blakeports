@@ -1,6 +1,6 @@
 --- fuse/daemon.c.orig
 +++ fuse/daemon.c
-@@ -636,7 +636,8 @@ static int release_mount(const char *path)
+@@ -646,7 +646,8 @@
  /*!
   * @brief Test whether the mount at a path has lost its FUSE daemon
   *
@@ -10,7 +10,7 @@
   * Linux answers stat() from attributes cached for attr_timeout. A child asks,
   * so a mount that never answers blocks only the child, which is killed, not
   * waited for.
-@@ -662,7 +663,12 @@ static int mount_is_dead(const char *path)
+@@ -672,8 +673,13 @@
                && errno == ENOTCONN ? 0 : 1);
  #else
          struct stat st;
@@ -19,14 +19,17 @@
 +              ? 0 : 1);
 +#else
          _exit(stat(path, &st) != 0 && errno == ENOTCONN ? 0 : 1);
-+#endif
  #endif
++#endif
      }
  
-@@ -714,6 +720,89 @@ int release_dead_mount(const char *path)
+     for (int waited = 0; waited < PROBE_WAIT_MS;
+@@ -722,9 +728,92 @@
+                    "Released the mount at %s, whose daemon had ended",
+                    safe_path);
      return 1;
- }
- 
++}
++
 +#ifdef __APPLE__
 +/*!
 + * @brief Test whether the mount table has a macFUSE mount of this user at a
@@ -58,10 +61,10 @@
 +
 +    free(table);
 +    return found;
-+}
+ }
 +#endif
-+
-+/*!
+ 
+ /*!
 + * @brief Release any mount an ended daemon left
 + *
 + * macFUSE's FSKit module can leave access to the mount of a daemon that was
@@ -110,10 +113,11 @@
 +#endif
 +}
 +
- /*!
++/*!
   * @brief Reap ended children; forget each daemon and release any mount it left
   *
-@@ -750,7 +839,7 @@ static void reap_children(void)
+  * Any child is reaped, so neither an unrecorded one nor an orphan that a
+@@ -760,7 +849,7 @@
                             safe_mountpoint, WEXITSTATUS(status));
          }
  

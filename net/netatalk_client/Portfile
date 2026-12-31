@@ -4,9 +4,9 @@ PortSystem          1.0
 PortGroup           github 1.0
 PortGroup           meson 1.0
 
-github.setup        Netatalk netatalk-client de759669de8de71a9e5c89c1612201fdc6ed6e6a
+github.setup        Netatalk netatalk-client 7bdddf39ab8d9af7f33bf75befda17c295b36635
 # Snapshot of main after 1.0.0
-version             1.0.0.20261123
+version             1.0.0.20261227
 name                netatalk_client
 revision            0
 categories-append   net fuse
@@ -29,9 +29,9 @@ long_description    Netatalk Client is a file sharing client written \
 
 homepage            https://netatalk.io/
 
-checksums           rmd160  7b61875eb81258a3d06edd0f0375db8fe452f3b7 \
-                    sha256  0945fc59679e38cc03a04fa997dc89eeccff7879c70571d89b1186ca3e0e8ad9 \
-                    size    657639
+checksums           rmd160  d97c72a89737e9a59b40883895b63b80b48af65a \
+                    sha256  cdbad76af723ae0f9060154b1943c488faf61061e0eeca5f7d9c678ba40261c4 \
+                    size    804950
 
 meson.wrap_mode     nodownload
 

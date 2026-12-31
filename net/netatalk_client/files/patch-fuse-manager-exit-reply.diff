@@ -1,16 +1,16 @@
 --- fuse/daemon.c.orig
 +++ fuse/daemon.c
-@@ -327,6 +327,9 @@ static int send_response(int client_fd, char result, const void *data,
+@@ -336,6 +336,9 @@
+ 
      return 0;
  }
- 
++
 +/* The longest wait for a daemon to answer an exit command */
 +#define EXIT_REPLY_WAIT_S 15
-+
+ 
  /* Send exit command to a socket path */
  static void send_exit_to_socket(const char *socket_path)
- {
-@@ -355,6 +358,18 @@ static void send_exit_to_socket(const char *socket_path)
+@@ -365,6 +368,18 @@
          if (afpfsd_ipc_write_all(sock, &cmd, sizeof(cmd)) < 0) {
              log_for_client(NULL, AFPFSD, LOG_WARNING,
                             "Could not send exit command to child daemon");
@@ -29,31 +29,32 @@
          }
      }
  
-@@ -788,14 +803,23 @@ static void cleanup_all_children(void)
+@@ -798,14 +813,23 @@
                      send_exit_to_socket(path);
                  }
              }
-+        }
+-
+-            globfree(&g);
+         }
+-    }
 +
 +        /* The recorded daemons the pattern did not reach; a second exit
 +         * command to the others is redundant. */
 +        for (; child; child = child->next) {
 +            int sent = 0;
-+
-+            for (size_t i = 0; i < g.gl_pathc && !sent; i++) {
-+                sent = strcmp(child->socket_id, g.gl_pathv[i]) == 0;
-+            }
- 
--            globfree(&g);
-+            if (!sent) {
-+                send_exit_to_socket(child->socket_id);
-+            }
-         }
--    }
  
 -    while (child) {
 -        send_exit_to_socket(child->socket_id);
 -        child = child->next;
++            for (size_t i = 0; i < g.gl_pathc && !sent; i++) {
++                sent = strcmp(child->socket_id, g.gl_pathv[i]) == 0;
++            }
++
++            if (!sent) {
++                send_exit_to_socket(child->socket_id);
++            }
++        }
++
 +        globfree(&g);
      }
  

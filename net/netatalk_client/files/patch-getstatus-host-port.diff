@@ -1,6 +1,6 @@
 --- cmdline/getstatus.c.orig
 +++ cmdline/getstatus.c
-@@ -404,8 +404,10 @@ int main(int argc, char *argv[])
+@@ -410,8 +410,10 @@
      afp_default_url(&url);
      /* Prepend afp:// if not already an AFP URL, and wrap bare IPv6
       * addresses in brackets so the URL parser doesn't treat the
@@ -12,7 +12,7 @@
      size_t servername_len = strnlen(servername, AFP_MAX_UTF8_PATH_STORAGE);
      size_t url_len;
  
-@@ -416,7 +418,7 @@ int main(int argc, char *argv[])
+@@ -422,7 +424,7 @@
  
      if (strncmp(servername, "afp://", 6) == 0) {
          url_len = servername_len;
@@ -21,7 +21,7 @@
          if (servername_len > SIZE_MAX - 9U) {
              return -1;
          }
-@@ -438,7 +440,7 @@ int main(int argc, char *argv[])
+@@ -444,7 +446,7 @@
  
      if (strncmp(servername, "afp://", 6) == 0) {
          memcpy(url_buf, servername, url_len + 1U);

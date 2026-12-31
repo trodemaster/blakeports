@@ -1,6 +1,6 @@
 --- lib/loop.c.orig
 +++ lib/loop.c
-@@ -62,7 +62,9 @@ void trigger_exit(void)
+@@ -67,7 +67,9 @@
  /*!
   * @brief Note a signal the loop catches
   *
@@ -11,7 +11,7 @@
   *
   * @param[in] signum  the signal
   */
-@@ -71,7 +73,14 @@ void termination_handler(int signum)
+@@ -76,7 +78,14 @@
      switch (signum) {
      case SIGINT:
      case SIGTERM:

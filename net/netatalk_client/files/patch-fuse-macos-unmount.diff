@@ -1,6 +1,6 @@
 --- fuse/client.c.orig
 +++ fuse/client.c
-@@ -662,7 +662,7 @@ static int wait_foreground_daemon(int result)
+@@ -667,7 +667,7 @@
               * a SIGHUP excepted. */
              sigprocmask(SIG_SETMASK, &waiting, NULL);
              asked = unmount_foreground();
@@ -11,11 +11,10 @@
              if (!asked) {
 --- fuse/daemon.c.orig
 +++ fuse/daemon.c
-@@ -172,6 +172,35 @@ int fuse_unmount_volume(struct afp_volume * volume)
-                        "FUSE thread completed for %s", safe_mountpoint);
+@@ -183,6 +183,35 @@
      }
  
-+    return 0;
+     return 0;
 +#elif defined(__APPLE__)
 +    pthread_t self = pthread_self();
 +    pthread_t vol_thread = volume->thread;
@@ -44,6 +43,7 @@
 +                       "FUSE thread completed for %s", safe_mountpoint);
 +    }
 +
-     return 0;
++    return 0;
  #else
      log_for_client(NULL, AFPFSD, LOG_DEBUG,
+                    "Programmatic unmount not supported on this platform");

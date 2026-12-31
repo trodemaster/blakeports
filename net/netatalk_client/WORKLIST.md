@@ -4,7 +4,9 @@ One entry per atomic change. Nothing here is posted upstream: the user
 approves each text first, and no PR goes in until upstream welcomes one.
 Issues may link to the blakeports patch. netatalk-client only, never macFUSE.
 
-Checked against upstream `main` at
+Patches rebased on upstream `main` at
+[7bdddf39](https://github.com/Netatalk/netatalk-client/commit/7bdddf39ab8d9af7f33bf75befda17c295b36635)
+on 2026-12-30. The findings below were checked at
 [de759669](https://github.com/Netatalk/netatalk-client/commit/de759669de8de71a9e5c89c1612201fdc6ed6e6a)
 on 2026-11-23. Search for duplicates again before filing.
 

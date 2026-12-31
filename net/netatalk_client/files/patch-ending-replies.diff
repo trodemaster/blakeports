@@ -1,9 +1,11 @@
 --- lib/loop.c.orig
 +++ lib/loop.c
-@@ -429,6 +429,33 @@ static int process_server_fds(fd_set *set, int **onfd)
-     return 0;
- }
+@@ -432,6 +432,33 @@
  
+     afp_unlock_server_list();
+     return 0;
++}
++
 +/*!
 + * @brief Leave only servers' descriptors in a set
 + *
@@ -29,12 +31,10 @@
 +    afp_unlock_server_list();
 +    *set = servers;
 +    return bound;
-+}
-+
+ }
+ 
  static void deal_with_server_signals(void)
- {
-     if (exit_program == 1) {
-@@ -603,12 +630,11 @@ int afp_main_loop(int command_fd)
+@@ -608,12 +635,11 @@
          }
  
          /* The ending thread wakes the loop once it is done; until then the
@@ -50,7 +50,7 @@
          }
  
  #ifdef DEBUG_AFP_LOOP
-@@ -630,6 +656,14 @@ int afp_main_loop(int command_fd)
+@@ -635,6 +661,14 @@
          }
  
          if (exit_program == 1) {
