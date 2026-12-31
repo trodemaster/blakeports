@@ -61,6 +61,9 @@ omlx-app revision 2 the script lives in `sysutils/omlx-setup`:
 
 ## Updating the pin (maintainer, on a dev Mac with this repo)
 
+On far-star, follow [Upgrading far-star while Hindsight depends on it](#upgrading-far-star-while-hindsight-depends-on-it)
+instead of the plain steps here.
+
 ```bash
 cd ~/Developer/blakeports/aqua/omlx-app
 ./omlx-bump                 # newest main; or ./omlx-bump <sha> / ./omlx-bump v0.8.6
@@ -144,6 +147,55 @@ omlx-setup                          # as the user; repeat for each user who runs
   in settings.json).
 - macOS 15+ (`darwin >= 24`), arm64 only. blakeports CI (`.github/workflows/build-omlx-app.yml`)
   builds it on the macOS 27 runner only.
+
+### Upgrading far-star while Hindsight depends on it
+
+Since 2026-12-29 Hindsight (memory for the Claude Code sessions on far-star, umac and darkstar) gets its
+embeddings, reranking and memory-saving LLM from far-star's oMLX. While oMLX is down, nothing is recalled on
+any of them, and we don't know if memories saved in that time are retried or lost. Setup:
+machine-cfg `far-star/hindsight.md`.
+
+**Hold (2026-12-30):** stay on `0.8.10.dev1.202612291616` until the stable 0.8.10, unless a bug forces it.
+0.8.10.dev2 is a development release and changes the embedding code (`omlx/api/embedding_utils.py`,
+`omlx/engine/embedding.py`, `omlx/models/embedding.py`) and `omlx/settings.py` (patched).
+
+This order is a plan, not yet run. Pick a time when someone is at far-star's screen (the keychain prompt
+blocks the server until "Always Allow") and the Claude Code sessions on all three machines are idle.
+Use a Terminal on far-star's desktop, so the API key can be read.
+
+1. `./omlx-bump v0.8.10`, review the diff and the commit list, run `portindex`.
+2. Build without touching the running app (`port install` has no no-activate option):
+   `sudo port -v destroot omlx-app`
+3. Export Hindsight: `launchctl kickstart gui/$UID/tv.jibb.hindsight-backup`, then check that a new file
+   is in `~/.local/share/hindsight/backups`.
+4. Save embeddings from the old build: `embed > ~/embed-old.json` (below).
+5. `sudo port -v upgrade omlx-app`, then `omlx-setup`, and approve the keychain prompts on the screen.
+6. `embed > ~/embed-new.json` and compare. Each similarity should be about 1.0 (above 0.999). If not, new
+   memories won't match the stored ones: roll back, or re-embed everything.
+7. `omlx-setup check`, `curl http://127.0.0.1:8888/health`, then one recall
+   (`hindsight find blakeports "question"`) and one save. If Hindsight doesn't recover, restart it:
+   `launchctl kickstart -k gui/$UID/tv.jibb.hindsight`.
+
+Roll back: `sudo port activate omlx-app @0.8.10.dev1.202612291616_0`, then `omlx-setup`. Expect the keychain
+prompt again. Keep that version installed until the new one has proved itself.
+
+```bash
+embed() {
+  printf 'Authorization: Bearer %s\n' "$(security find-generic-password -s app.omlx.server -a api-key -w)" |
+  curl -sf -H @- -H 'Content-Type: application/json' localhost:8000/v1/embeddings -d '{
+    "model": "mlx-community--bge-m3-mlx-fp16", "encoding_format": "float",
+    "input": ["The libcbor update is on hold.", "far-star runs the macOS 26 and 27 VMs.", "sudo port upgrade omlx-app"]}'
+}
+# compare: cosine similarity per sentence
+python3.13 -I - ~/embed-old.json ~/embed-new.json <<'EOF'
+import json, math, sys
+old, new = ([d["embedding"] for d in json.load(open(f))["data"]] for f in sys.argv[1:])
+assert len(old) == len(new) == 3
+for a, b in zip(old, new):
+    assert len(a) == len(b)
+    print(sum(x * y for x, y in zip(a, b)) / (math.hypot(*a) * math.hypot(*b)))
+EOF
+```
 
 ### Hacking on oMLX itself
 

@@ -66,6 +66,13 @@ Update it after each Refresh cache run and when a ticket is filed or closed.
   2026-12-28) are done. The libtpms fix (10.5 ppc) waits for its next update.
   Confirm first: libgcrypt, python314 and libfido2 on 10.5 i386.
 
+**omlx-app** — far-star's oMLX serves Hindsight for the Claude Code sessions on
+far-star, umac and darkstar, so an upgrade there interrupts all of them.
+
+- [ ] Wait for the stable 0.8.10 (skip 0.8.10.dev2), then follow "Upgrading
+  far-star while Hindsight depends on it" in
+  [aqua/omlx-app/CLAUDE.md](aqua/omlx-app/CLAUDE.md).
+
 **netatalk_client on macOS 27 (FSKit)** — on main since 2026-11-24;
 `net/netatalk_client/WORKLIST.md`. Nothing posted upstream without approval.
 
