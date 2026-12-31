@@ -63,10 +63,9 @@ and update it there, not here.
 its Trac ticket, is in [findings/broken-dependencies.md](findings/broken-dependencies.md).
 Update it after each Refresh cache run and when a ticket is filed or closed.
 
-- [ ] Open PR for 10.5 i386: libomp #38027. Once merged,
-  delete `test/libomp` and `port/libomp`. (brotli #38028 merged 2026-12-28.) The
-  libtpms fix (10.5 ppc) waits for its next update. Confirm first: libgcrypt, python314
-  and libfido2 on 10.5 i386.
+- [ ] 10.5 i386: libomp #38027 (merged 2026-12-30) and brotli #38028 (merged
+  2026-12-28) are done. The libtpms fix (10.5 ppc) waits for its next update.
+  Confirm first: libgcrypt, python314 and libfido2 on 10.5 i386.
 
 **Behind upstream master** (carries blakeports changes, so syncing is a
 real update, not a copy):
