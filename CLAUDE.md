@@ -115,8 +115,8 @@ upstream without the user's review.
   macOS 15 (`macOS_15`, 2026-12-28) passes before and after a restart.
   Left: the user's manual test.
 - The 15, 26 and 27 runner VMs run headless (`video.display: "headless"`) since 2026-12-28, all
-  rebuilt that way. To see a screen, use any VNC app (since 2026-12-31): `umac.jibb.tv:5715`,
-  `far-star.jibb.tv:5726` or `:5727`, user `blake`, password `MACOS_PASSWORD` in `lima_mac/.envrc`
+  rebuilt that way. To see a screen, use any VNC app (since 2026-12-31): `umac.jibb.tv:5915`,
+  `far-star.jibb.tv:5926` or `:5927`, user `blake`, password `MACOS_PASSWORD` in `lima_mac/.envrc`
   (git-ignored, the same on far-star and umac). Dotfiles are never applied; `dotfiles.sh` in
   lima_mac does it by hand.
 - Stop or restart a runner VM with `make stop-NN` / `restart-NN` in lima_mac, not a bare
