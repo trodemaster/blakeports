@@ -76,8 +76,9 @@ far-star, umac and darkstar, so an upgrade there interrupts all of them.
 **netatalk_client on macOS 27 (FSKit)** — on main since 2026-11-24;
 `net/netatalk_client/WORKLIST.md`. Nothing posted upstream without approval.
 
-- [ ] Snapshot 20261123 is green: mount tests on macOS_27 (run 45426426386),
-  builds and +fuse unit tests on 15 and 26 (run 45516556584). Left: macFUSE sometimes
+- [ ] Snapshot 20261227 is green: mount tests on macOS_27 (run 52885361982),
+  builds and +fuse unit tests on 12, 14, 15, 26 and 27 (run 52883079595). A rebuilt
+  macOS_27 VM skips the mount tests until macFUSE is set up again (WORKLIST.md). Left: macFUSE sometimes
   holds a killed daemon's mount for a minute, and #1222 (both TODO in the
   tests). Issue texts are drafted in the orac vault,
   `Computer/blakeports/open/netatalk-client *.md`, and wait for the user's review.
@@ -88,7 +89,8 @@ far-star, umac and darkstar, so an upgrade there interrupts all of them.
   [#32573](https://github.com/macports/macports-ports/pull/32573), checked
   2026-12-06), so this is an update PR, reviewed by the user first.
 - [ ] far-star: ports restored (macfuse 5.4.0, October netatalk_client); the
-  user still has to re-enable the macFUSE extension there.
+  user still has to re-enable the macFUSE extension there ("macFUSE (local)" too,
+  at least with 5.5.0).
 
 **MacPorts CDN speed** — Trac [#65160](https://trac.macports.org/ticket/65160)
 (slow Fastly cache misses). ryandesign enabled `beresp.do_stream` on

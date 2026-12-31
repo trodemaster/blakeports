@@ -101,9 +101,9 @@ variant fuse description {Enable FUSE-based AFP mounting (afp_client, mount_afpf
             open ${prefix}/Library/Filesystems/macfuse.fs/Contents/Resources/macfuse.app
             ${prefix}/Library/Filesystems/macfuse.fs/Contents/Resources/macfuse.app/Contents/MacOS/macfuse install --components privileged-helpers
 
-        then enable macFUSE under System Settings > General > Login Items &
-        Extensions > File System Extensions. A macfuse update
-        can need both again.
+        then enable macFUSE and macFUSE (local) under System Settings > General >
+        Login Items & Extensions > By Category > File System Extensions. A
+        macfuse update can need both steps again.
         "
     }
 }

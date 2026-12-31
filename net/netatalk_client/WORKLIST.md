@@ -159,7 +159,19 @@ and 9. The dead group was rewritten twice, so numbers differ:
 macOS 15 and 26 (both variants build, +fuse unit tests pass, no mounts): run
 45516556584.
 
-The macos-27 VM has macFUSE's helper, the `/Library/Filesystems/macfuse.fs`
-link and the "macFUSE" module enabled. Enable modules under **By Category**:
+Snapshot 20261227 (2026-12-30): builds and unit tests pass on 12, 14, 15, 26
+and 27 (run 52883079595; its one failure was our rewrite of upstream's
+refused-port test, fixed since). Mount tests on 27.3.1, macFUSE 5.5.0: 86 ok,
+none counted, only #1222 (run 52885361982). The hang after a kill did not
+show in that run; it was intermittent before.
+
+The macos-27 VM, rebuilt 2026-12-28, was set up again on 2026-12-30: macFUSE's
+helper (`setup_macfuse=true`), the `/Library/Filesystems/macfuse.fs` link, and
+both the "macFUSE" and "macFUSE (local)" modules. With only "macFUSE" on, 5.5.0
+refuses the mount and logs `fsmodule.macfuse-local not enabled` (run
+52884527298), though nothing passes `-o local`. The runner ("node") also needs
+two prompts allowed: administer the computer, and files on a network volume.
+A rebuild loses all of this, and the mount tests then skip while CI is green.
+DeskVNC on far-star can drive the VM's screen (saved there as "Golden Gate"). Enable modules under **By Category**:
 toggles under By App fail with EPERM (macFUSE #1194). Run these tests on the
 runners only, not on far-star.

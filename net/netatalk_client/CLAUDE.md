@@ -40,7 +40,7 @@ tried since. Test on the CI runners only.
 | netatalk_client 1.0.0 +fuse, FSKit patch | Committed `3213dfd`. CI passes on macOS 15, 26, 27 |
 | Local install on far-star | `netatalk_client @1.0.0_0+fuse` and `macfuse @5.4.0_0`, clean install |
 | `/Library/Filesystems/macfuse.fs` | Symlink to `/opt/local/Library/Filesystems/macfuse.fs` (manual, approved) |
-| FSKit extension "macFUSE" | Enabled in System Settings. "macFUSE (local)" stays off; AFP doesn't need it |
+| FSKit extension "macFUSE" | Enabled in System Settings. With macFUSE 5.5.0 "macFUSE (local)" must be on too (2026-12-30, see `WORKLIST.md`) |
 | AFP connect to darkstar as guest | Works when started from a GUI session (AFP3.4, Netatalk4.6.0dev) |
 | macFUSE privileged helper | Installed 2026-10-11 via `macfuse install --components privileged-helpers` from a local Terminal; admin prompt appeared |
 | FUSE mount | **Works** via FSKit (`fskit` in mount flags). Listing correct (share is empty); `afpc fs unmount` and `fs exit` work with the unmount patch (see 7) |
