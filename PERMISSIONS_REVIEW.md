@@ -159,7 +159,6 @@ chmod -x emulators/previous/Portfile
 chmod -x net/netatalk/Portfile
 chmod -x net/openssh9-client/Portfile
 chmod -x security/libfido2/Portfile
-chmod -x security/vault/Portfile
 chmod -x textproc/bstring/Portfile
 
 # Data files - should NOT be executable

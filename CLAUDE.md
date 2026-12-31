@@ -25,8 +25,7 @@ blakeports/
 │   ├── netatalk/         # AFP file server (with netatalk4 subport)
 │   └── openssh9-client/  # Legacy SSH compatibility client
 ├── security/             # Security category ports
-│   ├── libfido2/         # FIDO2 authentication library
-│   └── vault/            # HashiCorp Vault
+│   └── libfido2/         # FIDO2 authentication library
 ├── textproc/             # Text processing category ports
 │   └── bstring/          # Better String library
 ├── docker/               # Docker configurations for runners
@@ -66,11 +65,6 @@ Update it after each Refresh cache run and when a ticket is filed or closed.
 - [ ] 10.5 i386: libomp #38027 (merged 2026-12-30) and brotli #38028 (merged
   2026-12-28) are done. The libtpms fix (10.5 ppc) waits for its next update.
   Confirm first: libgcrypt, python314 and libfido2 on 10.5 i386.
-
-**Behind upstream master** (carries blakeports changes, so syncing is a
-real update, not a copy):
-
-- [ ] **vault** 1.21.0 → 2.2.2
 
 **netatalk_client on macOS 27 (FSKit)** — on main since 2026-11-24;
 `net/netatalk_client/WORKLIST.md`. Nothing posted upstream without approval.
@@ -277,7 +271,7 @@ by default: `run_leopard_ppc`, `run_leopard`, `run_snowleopard`, `run_lion`,
 `run_mountainlion`, `run_mavericks`, `run_yosemite`, `run_elcapitan`,
 `run_sierra`, `run_highsierra`, `run_mojave`, `run_catalina`, `run_bigsur`,
 `run_macos12`, `run_macos13`, `run_macos14`. A workflow only lists the ones
-its port supports: `platforms darwin >= 22` ports, and lima and lima-devl
+its port supports: `platforms darwin >= 22` ports, and lima-devl
 (Lima needs macOS 13), offer only 13 and 14 of these.
 
 ### Workflow Naming Conventions

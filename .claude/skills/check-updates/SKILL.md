@@ -19,8 +19,8 @@ Pipe through `sed 's/\x1b\[[0-9;]*m//g'` to strip colours. A full `--all` run
 takes a minute or two (timeout 600000).
 
 **Default** checks the ports ports.macports.org lists for maintainer
-`trodemaster`. **`--all`** also checks blakeports-only ports (qemu, lima,
-vault, python314, ...), labelled `(blakeports only)`. Use `--all` when the user
+`trodemaster`. **`--all`** also checks blakeports-only ports (qemu,
+lima-devl, omlx-app, ...), labelled `(blakeports only)`. Use `--all` when the user
 says "all", "everything", or asks about a specific blakeports-only port.
 
 How each port is checked, in order:

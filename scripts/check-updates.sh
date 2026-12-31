@@ -4,7 +4,7 @@
 #
 # By default searches current directory for Portfiles and checks only the
 # ports ports.macports.org lists @trodemaster as maintainer of. --all also
-# checks the blakeports-only ports (qemu, lima, vault, ...).
+# checks the blakeports-only ports (qemu, lima-devl, ...).
 # Supports:
 #   - Ports with their own livecheck (livecheck.type/url/regex), via port livecheck
 #   - GitHub-hosted ports (github PortGroup), via gh api (curl if gh is missing)

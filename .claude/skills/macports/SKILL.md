@@ -30,8 +30,8 @@ test them in CI, and submit the update PRs. These are the ports to check when as
 | `swtpm` | `sysutils/swtpm` | |
 
 Every other port in blakeports is a **personal port**: local-only, or a local override
-or test copy of someone else's port (for example qemu, qemu-cat7, lima, lima-devl,
-netatalk_client, openssh9-client, omlx-app, vault; the icu, libevent, libgcrypt,
+or test copy of someone else's port (for example qemu, qemu-cat7, lima-devl,
+netatalk_client, openssh9-client, omlx-app; the icu, libevent, libgcrypt,
 libomp and python314 copies are on `port/<name>` branches, not on main). Don't track those for upstream
 updates or submit them to MacPorts unless asked, even if the blakeports copy lists
 `@trodemaster`.
