@@ -71,6 +71,11 @@ variant fuse description {Enable FUSE-based AFP mounting (afp_client, mount_afpf
     # ${prefix}/include is searched before fuse3's own directory.
     configure.cppflags-prepend -I${prefix}/include/fuse3
 
+    # Clang 14.0.3 never finishes parsing macFUSE's fuse3/fuse.h: it loops on a
+    # function declared as __typeof__(int (int)) f. Same range as port:sshfs,
+    # see https://trac.macports.org/ticket/72517
+    compiler.blacklist-append  {clang >= 1403 < 1600}
+
     # One patch per worklist issue, see WORKLIST.md.
 
     # Without the macFUSE kernel extension there is no /dev/macfuse0; don't
