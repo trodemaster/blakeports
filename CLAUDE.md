@@ -77,7 +77,7 @@ far-star, umac and darkstar, so an upgrade there interrupts all of them.
 `net/netatalk_client/WORKLIST.md`. Nothing posted upstream without approval.
 
 - [ ] Snapshot 20261227 is green: mount tests on macOS_27 (run 52885361982),
-  builds and +fuse unit tests on 12, 14, 15, 26 and 27 (run 52883079595). A rebuilt
+  builds and +fuse unit tests on 12, 13, 14, 15, 26 and 27 (run 52887162532). A rebuilt
   macOS_27 VM skips the mount tests until macFUSE is set up again (WORKLIST.md). Left: macFUSE sometimes
   holds a killed daemon's mount for a minute, and #1222 (both TODO in the
   tests). Issue texts are drafted in the orac vault,
@@ -148,10 +148,7 @@ toolchain (`.github/actions/toolchain-report`, `scripts/getsysteminfo`), and
 
 **Runner problems**
 
-- [ ] Port failures seen in the December toolchain runs (not toolchain related): netatalk_client
-  `+fuse` on macOS_13 hangs Apple clang (CLT 14.3.1) in a meson fuse3 check
-  (killed after 30 min; its root `port` held the registry lock and blocked
-  the runner); ekctl's `swift test` has 5 failures on 15/26/27; icu on 10.10 (clang-11-bootstrap
+- [ ] Port failures seen in the December toolchain runs (not toolchain related): ekctl's `swift test` has 5 failures on 15/26/27; icu on 10.10 (clang-11-bootstrap
   "cannot create executables"); qemu-mac99-smp on 13 (its coexistence test
   expects stock qemu with the ppc target; the runner's qemu has none);
   qemu-cat7 on 12 and 13 (bench tests fail to

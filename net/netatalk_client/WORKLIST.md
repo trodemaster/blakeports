@@ -165,6 +165,14 @@ refused-port test, fixed since). Mount tests on 27.3.1, macFUSE 5.5.0: 86 ok,
 none counted, only #1222 (run 52885361982). The hang after a kill did not
 show in that run; it was intermittent before.
 
+macOS 13 (2026-12-30): `+fuse` hung in configure because Apple clang 14.0.3
+(CLT 14.3.1) loops forever on `__typeof__(int (int a)) f;` in C, which is how
+macFUSE's `fuse3/fuse.h` declares its Darwin functions
+(`FUSE_DARWIN_EXTEND_FUNCTION`). `FUSE_DARWIN_ENABLE_EXTENSIONS=0` hangs too. The
+Portfile blacklists clang 1403 to 1599 for `+fuse`, as `port:sshfs` does (Trac
+[#72517](https://trac.macports.org/ticket/72517)); 13 then builds with
+macports-clang-17. All six versions pass (run 52887162532).
+
 The macos-27 VM, rebuilt 2026-12-28, was set up again on 2026-12-30: macFUSE's
 helper (`setup_macfuse=true`), the `/Library/Filesystems/macfuse.fs` link, and
 both the "macFUSE" and "macFUSE (local)" modules. With only "macFUSE" on, 5.5.0
